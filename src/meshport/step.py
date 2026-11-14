@@ -338,7 +338,7 @@ class _Reader:
                 if f.named(name):
                     unread.add(name)
             if unread:
-                raise _unread(sorted(unread)[0])
+                raise _unread(min(unread))
             raise MeshportError("This STEP file has no solids or surfaces in it")
         parents: dict[int, list] = {}
         for child, parent, m in links:
@@ -379,7 +379,12 @@ class _Reader:
                     seen.setdefault(tuple(np.round(m, 9).ravel()), m)
             if any(seen for seen, _ in found.values()):
                 break
-        return [(item, list(seen.values()), units) for item, (seen, units) in found.items() if seen]
+        out = [(item, list(seen.values()), units) for item, (seen, units) in found.items() if seen]
+        if any(f[item].name != "SHELL_BASED_SURFACE_MODEL" for item, _, _ in out):
+            # loose surfaces next to solids are construction and datum geometry, not the part (gmsh, which
+            # takes only the solids of such a file, leaves them out as well)
+            out = [row for row in out if f[row[0]].name != "SHELL_BASED_SURFACE_MODEL"]
+        return out
 
     def _which_is_part(self, relationship, first, second):
         """Of the two representations an assembly link joins, (the part's, the assembly's)."""

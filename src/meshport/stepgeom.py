@@ -17,6 +17,7 @@ import numpy as np
 TWO_PI = 2 * math.pi
 MAX_EDGE_POINTS = 20_000   # along one edge
 MAX_DEGREE = 30
+CLOSE = 1e-4               # of a spline's size: ends this near each other are one place (a closed or pointed surface)
 MAX_CONTROL = 4_000_000    # control points of one curve or surface
 
 
@@ -152,7 +153,7 @@ class Conic:
         span = (t1 - t0) % TWO_PI if sense else -((t0 - t1) % TWO_PI)
         if same or span == 0:
             span = TWO_PI if sense else -TWO_PI
-        n = max(int(math.ceil(abs(span) / q.angle(max(self.a, self.b)) - 1e-9)), 3 if same else 1)
+        n = max(math.ceil(abs(span) / q.angle(max(self.a, self.b)) - 1e-9), 3 if same else 1)
         pts = self.evaluate(t0 + span * np.arange(n + 1) / n)
         pts[0], pts[-1] = a, b
         return pts
@@ -242,7 +243,7 @@ class BSplineCurve:
         self.lo, self.hi, self.period = float(knots[self.p]), float(knots[self.n]), None
         ends = self.evaluate(np.array([self.lo, self.hi]), wrap=False)
         size = float(np.ptp(pts, axis=0).max()) or 1.0
-        self.period = self.hi - self.lo if np.linalg.norm(ends[1] - ends[0]) <= 1e-7 * size else None
+        self.period = self.hi - self.lo if np.linalg.norm(ends[1] - ends[0]) <= CLOSE * size else None
         self._grid = None
 
     def evaluate(self, t, wrap=True, slope=False):
@@ -342,7 +343,7 @@ class Surface:
 
     def distance(self, p, near):
         """How far each point is from the surface (near: parameters to start looking from)."""
-        return np.linalg.norm(p - self.evaluate(self.foot(p, near, 4)), axis=1)
+        return np.linalg.norm(p - self.evaluate(self.foot(p, near, 3)), axis=1)
 
 
 def unit_rows(v: np.ndarray) -> np.ndarray:
@@ -511,9 +512,9 @@ class BSplineSurface(Surface):
                 uv[:, axis] = end[axis]
                 uv[:, 1 - axis] = self.lo[1 - axis] + t * self.span[1 - axis]
                 sides[axis, float(end[axis])] = side = self.evaluate(uv)
-                if np.linalg.norm(side - side[0], axis=1).max() <= 1e-7 * size:
+                if np.linalg.norm(side - side[0], axis=1).max() <= CLOSE * size:
                     poles.append((axis, float(end[axis]), side[0].copy()))
-            if np.linalg.norm(sides[axis, float(self.lo[axis])] - sides[axis, float(self.hi[axis])], axis=1).max() <= 1e-7 * size:
+            if np.linalg.norm(sides[axis, float(self.lo[axis])] - sides[axis, float(self.hi[axis])], axis=1).max() <= CLOSE * size:
                 period[axis] = float(self.span[axis])
         self.period, self.poles = tuple(period), tuple(poles)
         self._grid = None
@@ -534,11 +535,12 @@ class BSplineSurface(Surface):
         sv, bv, dv = basis(self.kv, self.pv, v)
         c = self.cw[(su[:, None] - self.pu + np.arange(self.pu + 1))[:, :, None],
                     (sv[:, None] - self.pv + np.arange(self.pv + 1))[:, None, :]]
-        h = np.einsum("ni,nj,nijk->nk", bu, bv, c)
+        rows = np.einsum("ni,nijk->njk", bu, c)  # along u first: the v sums that follow are small
+        h = np.einsum("nj,njk->nk", bv, rows)
         point = h[:, :3] / h[:, 3:]
         if not slopes:
             return point
-        hu, hv = np.einsum("ni,nj,nijk->nk", du, bv, c), np.einsum("ni,nj,nijk->nk", bu, dv, c)
+        hu, hv = np.einsum("nj,njk->nk", bv, np.einsum("ni,nijk->njk", du, c)), np.einsum("nj,njk->nk", dv, rows)
         return point, (hu[:, :3] - point * hu[:, 3:]) / h[:, 3:], (hv[:, :3] - point * hv[:, 3:]) / h[:, 3:]
 
     def slopes(self, uv):

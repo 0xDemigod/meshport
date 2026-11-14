@@ -25,7 +25,9 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 SRC = HERE.parent / "src"
 DETAIL = {"coarse": (20, 12), "normal": (50, 24), "fine": (150, 48)}  # as the gmsh route has them
-REFERENCE = (200, 100)   # the fine gmsh mesh everything is measured against
+# the fine gmsh mesh everything is measured against: (largest triangle as a share of the part's size,
+# steps per circle, smallest triangle as a share); the next one down when gmsh can't make the finest
+REFERENCE = ((200, 100, 20000), (120, 72, 10000), (80, 48, 5000))
 VOLUME_MARK = 0.1        # percent off the reference volume a part may be
 DISTANCE_MARK = 0.1      # percent of the diagonal the surfaces may be apart at worst
 SAMPLES = 10_000
@@ -50,7 +52,9 @@ def child(engine: str, src: str, dst: str, detail: str) -> int:
                 out["reason"], code = str(e), 3
         else:
             import gmsh
-            share, steps = REFERENCE if engine == "ref" else DETAIL[detail]
+            level = int(detail) if engine == "ref" else None
+            share, steps, least = REFERENCE[level] if engine == "ref" else (*DETAIL[detail], 5000)
+            out["reference_level"] = level
             gmsh.initialize(interruptible=False)
             try:  # the same calls and options as Latheport's route (latheport/converters/cad.py)
                 gmsh.option.setNumber("General.Terminal", 0)
@@ -74,16 +78,16 @@ def child(engine: str, src: str, dst: str, detail: str) -> int:
                     out["solids"], out["faces"] = len(gmsh.model.getEntities(3)), len(gmsh.model.getEntities(2))
                 gmsh.option.setNumber("Mesh.MeshSizeFromCurvature", steps)
                 gmsh.option.setNumber("Mesh.MeshSizeMax", diag / share)
-                gmsh.option.setNumber("Mesh.MeshSizeMin", diag / (20000 if engine == "ref" else 5000))
+                gmsh.option.setNumber("Mesh.MeshSizeMin", diag / least)
                 gmsh.option.setNumber("Mesh.Binary", 1)
                 gmsh.option.setNumber("Mesh.StlOneSolidPerSurface", 0)
                 gmsh.model.mesh.generate(2)
                 gmsh.write(dst)
-            except Exception as e:
+            except Exception as e:  # noqa: BLE001 (gmsh raises plain Exception for every refusal)
                 out["reason"], code = str(e), 3
             finally:
                 gmsh.finalize()
-    except Exception as e:  # anything else is a crash, and is counted as one
+    except Exception as e:  # noqa: BLE001 (anything else is a crash, and is counted as one)
         out["reason"], code = f"{type(e).__name__}: {e}", 4
     out["seconds_inside"] = time.perf_counter() - start
     try:
@@ -104,7 +108,7 @@ def convert(engine: str, src: Path, dst: Path, detail: str, timeout: float = 900
     start = time.perf_counter()
     try:
         done = subprocess.run([sys.executable, "-I", str(Path(__file__).resolve()), "--child", engine, str(src), str(dst), detail],
-                              capture_output=True, text=True, timeout=timeout, errors="replace")
+                              capture_output=True, text=True, timeout=timeout, errors="replace", check=False)
     except subprocess.TimeoutExpired:
         return {"exit_code": None, "reason": f"still running after {timeout:.0f} s", "seconds": timeout}
     wall = time.perf_counter() - start
@@ -250,7 +254,7 @@ def spread(d, diag: float) -> dict:
 
 def measure(tri, ref_tri, ref_surface, ref_volume: float, ref_area: float, diag: float, exact: dict | None) -> dict:
     """Everything about one mesh, with each check marked pass, fail or not tested."""
-    out = {"triangles": int(len(tri)), "open_edges": open_edges(tri)}
+    out = {"triangles": len(tri), "open_edges": open_edges(tri)}
     out["watertight"] = "pass" if out["open_edges"] == 0 and len(tri) else "fail"
     volume, area = volume_area(tri)
     out.update(volume=volume, area=area, volume_off_reference=abs(volume - ref_volume) / ref_volume * 100,
@@ -334,7 +338,10 @@ def main() -> int:
                "exact": exact and {k: exact[k] for k in ("truth", "volume_mm3", "area_mm2", "unit")}}
         ref_stl, ref_json = corpus / "ref" / f"{name}.stl", corpus / "ref" / f"{name}.json"
         if not (ref_stl.exists() and ref_json.exists()) or json.loads(ref_json.read_text(encoding="utf-8")).get("exit_code") != 0:
-            info = convert("ref", src, ref_stl, args.detail, timeout=1800)
+            for level in range(len(REFERENCE)):
+                info = convert("ref", src, ref_stl, str(level), timeout=900)
+                if info.get("exit_code") == 0:
+                    break
             ref_json.write_text(json.dumps(info), encoding="utf-8")
         ref = json.loads(ref_json.read_text(encoding="utf-8"))
         runs = {"ours": [], "gmsh": []}
@@ -354,7 +361,9 @@ def main() -> int:
             ref_surface = Surface(ref_tri, diag)
             row["reference"] = {"triangles": len(ref_tri), "volume": ref_volume, "area": ref_area, "diagonal": diag,
                                 "open_edges": open_edges(ref_tri), "kernel_volume": ref.get("kernel_volume"),
-                                "kernel_area": ref.get("kernel_area"), "solids": ref.get("solids"), "faces": ref.get("faces")}
+                                "kernel_area": ref.get("kernel_area"), "solids": ref.get("solids"), "faces": ref.get("faces"),
+                                "level": dict(zip(("largest_triangle_share", "steps_per_circle", "smallest_triangle_share"),
+                                                  REFERENCE[ref.get("reference_level") or 0]))}
             if control_rows is None and exact:
                 control_rows = controls(ref_tri)
         else:
@@ -400,16 +409,17 @@ def main() -> int:
                         for m, _ in MEASURES}
     sizes = {"new_code_bytes": sum((SRC / "meshport" / f).stat().st_size for f in NEW_CODE if (SRC / "meshport" / f).exists())}
     try:
-        import gmsh
         import importlib.metadata as md
+
+        import gmsh
         files = [Path(str(f.locate())) for f in md.files("gmsh") or []]
         sizes["gmsh_bytes"] = sum(f.stat().st_size for f in files if f.is_file())
         sizes["gmsh_version"] = gmsh.__version__
-    except Exception as e:
+    except (ImportError, OSError) as e:
         sizes["gmsh_bytes"], sizes["gmsh_note"] = None, str(e)
     result = {"detail": args.detail, "runs": 1 if args.quick else args.runs, "quick": args.quick,
               "marks": {"volume_percent": VOLUME_MARK, "distance_percent_of_diagonal": DISTANCE_MARK, "samples": SAMPLES,
-                        "reference": {"largest_triangle_share": REFERENCE[0], "steps_per_circle": REFERENCE[1]}},
+                        "reference_levels": [list(level) for level in REFERENCE]},
               "controls": control_rows, "totals": totals, "sizes": sizes, "parts": rows}
     args.out.parent.mkdir(parents=True, exist_ok=True)
     if not args.only:

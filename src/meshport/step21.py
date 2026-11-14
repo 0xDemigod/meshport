@@ -31,7 +31,7 @@ class Typed(tuple):
 
 class Instance:
     """One instance: parts maps each entity name to its values (one entry unless complex)."""
-    __slots__ = ("ref", "parts", "name", "args")
+    __slots__ = ("args", "name", "parts", "ref")
 
     def __init__(self, ref: int, parts: list[Typed]):
         self.ref = ref
@@ -42,7 +42,7 @@ class Instance:
         return name in self.parts
 
 
-_COMMENT = re.compile(r"'(?:[^']|'')*'|/\*.*?\*/", re.S)
+_COMMENT = re.compile(r"'(?:[^']|'')*'|/\*.*?\*/", re.DOTALL)
 _HEAD = re.compile(r"\s*#(\d+)\s*=\s*")
 _NAME = re.compile(r"([A-Za-z0-9_]+)\s*\(")
 _DATA = re.compile(r"\bDATA\b[^;']*;")
@@ -54,7 +54,7 @@ _TOKEN = re.compile(r"""\s*(?:
     | ([A-Za-z_!][A-Za-z0-9_]*)
     | ([(),$*])
     | "([0-9A-Fa-f]*)"
-    )""", re.X)
+    )""", re.VERBOSE)
 
 
 def parse_values(body: str) -> list[Typed]:

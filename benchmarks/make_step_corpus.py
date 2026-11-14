@@ -185,7 +185,6 @@ def cross_pipes():
 def branch_pipe():
     a = occ.addCylinder(-12, 0, 0, 24, 0, 0, 4)
     occ.fuse([(3, a)], [(3, occ.addCylinder(0, 0, 0, 0, 0, 12, 2.5))])
-    return None
 
 
 def spline_prism():
@@ -194,7 +193,6 @@ def spline_prism():
     curve = occ.addBSpline(tags + tags[:1])
     face = occ.addPlaneSurface([occ.addCurveLoop([curve])])
     occ.extrude([(2, face)], 0, 0, 9)
-    return None
 
 
 def spline_vase():
@@ -205,7 +203,6 @@ def spline_vase():
     ends = [t for _, t in gmsh.model.getBoundary([(1, curve)], oriented=False)]
     loop = occ.addCurveLoop([occ.addLine(a, ends[0]), curve, occ.addLine(ends[1], b), occ.addLine(b, a)])
     occ.revolve([(2, occ.addPlaneSurface([loop]))], 0, 0, 0, 0, 0, 1, 2 * PI)
-    return None
 
 
 INCH = ("#{0} = ( CONVERSION_BASED_UNIT('INCH',#{1}) LENGTH_UNIT() NAMED_UNIT(#{2}) );\n"

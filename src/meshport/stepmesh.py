@@ -32,7 +32,7 @@ MAX_OUTLINE = 40_000   # points around one face
 
 
 class _Loop:
-    __slots__ = ("uv", "gid", "xyz", "wind")
+    __slots__ = ("gid", "uv", "wind", "xyz")
 
     def __init__(self, uv, gid, xyz, wind=(0, 0)):
         self.uv, self.gid, self.xyz, self.wind = uv, gid, xyz, wind
@@ -96,7 +96,7 @@ def _clip(pts: np.ndarray, ring: list) -> np.ndarray:
     """Triangles of a counter-clockwise ring that may touch itself along cuts to its holes. Every
     point of the ring ends up in a triangle (a point on a straight stretch in one without area), so
     the faces next door still meet this one point for point."""
-    idx, out, eps, last = list(ring), [], 1e-13, 0
+    idx, out, eps, last, side = list(ring), [], 1e-13, 0, 0
     while len(idx) > 3:
         n = len(idx)
         q = pts[idx]
@@ -127,7 +127,8 @@ def _clip(pts: np.ndarray, ring: list) -> np.ndarray:
             cut = int(flat[0]) if len(flat) else int(turn.argmax())
         out.append((idx[cut - 1], idx[cut], idx[(cut + 1) % n]))
         idx.pop(cut)
-        last = cut
+        side ^= 1  # the corner before the cut and the one after take turns: a strip, not a fan
+        last = cut - side
     if len(idx) == 3:
         out.append(tuple(idx))
     return np.array(out, np.int64).reshape(-1, 3)
@@ -316,7 +317,7 @@ class Mesher:
         wind = [0, 0]
         for c in (0, 1):
             if per[c] and not (pole >= 0 and c == 1 - s.poles[pole][0]):
-                wind[c] = int(round((end[c] - start[c]) / per[c]))
+                wind[c] = round(float(end[c] - start[c]) / per[c])
         if pole >= 0:
             c = 1 - s.poles[pole][0]
             if abs(end[c] - start[c]) > 1e-9 * s.span[c]:
@@ -347,7 +348,7 @@ class Mesher:
 
     def _pole_run(self, s, c, a, b, gid, xyz, emit) -> None:
         """The points between a and b along a pole (not a and b themselves): all the same place."""
-        n = int(math.ceil(abs(b[c] - a[c]) / (s.span[c] / self.q.steps) - 1e-9))
+        n = math.ceil(abs(float(b[c] - a[c])) / (s.span[c] / self.q.steps) - 1e-9)
         if n > 1:
             t = np.arange(1, n) / n
             emit(a + t[:, None] * (b - a), np.full(n - 1, gid), np.tile(xyz, (n - 1, 1)))
@@ -551,7 +552,7 @@ class Mesher:
             hot[h1[near] // 3] = hot[h2[near] // 3] = True
             work = work[hot]
 
-    def _gap(self, faces, uv, chord):
+    def _gap(self, faces, uv, chord, quick=False):
         """(the surface at uv, how far the chord points are off the surface there): the larger of the
         chord point's own distance to the surface and of how far the surface at uv stands above or
         below it. The first alone would pass a chord whose two ends are one point, reached by going
@@ -565,7 +566,9 @@ class Mesher:
                 idx = order[lo:hi]
                 s = self.surfaces[ordered[lo]]
                 pts[idx], normals[idx] = s.point_normal(uv[idx])
-                away[idx] = s.distance(chord[idx], uv[idx])
+                # (the first measure costs a search on free-form surfaces: left out where only a rough
+                # figure is wanted)
+                away[idx] = 0.0 if quick and s.wavy else s.distance(chord[idx], uv[idx])
         d = pts - chord
         gap = np.abs(np.einsum("ij,ij->i", d, normals))
         bare = np.einsum("ij,ij->i", normals, normals) < 0.25  # no normal there: the whole distance
@@ -603,7 +606,7 @@ class Mesher:
             w = np.flatnonzero(wavy[face])
             if len(w):  # a chord may cross such a surface at its middle and still be far off elsewhere
                 for f in (1 / 3, 2 / 3):
-                    off = self._gap(face[w], self.uv[va[w]] * (1 - f) + self.uv[vb[w]] * f, pa[w] * (1 - f) + pb[w] * f)[1]
+                    off = self._gap(face[w], self.uv[va[w]] * (1 - f) + self.uv[vb[w]] * f, pa[w] * (1 - f) + pb[w] * f, True)[1]
                     gap[w] = np.maximum(gap[w], 1.125 * off)
             cut = q.split(gap, length, SLACK)
             # An edge whose middle already has a point of one of its triangles sitting on it is left alone: a
@@ -675,7 +678,7 @@ class Mesher:
             cnt = marks.sum(1)
             parts, part_faces = [sub[(cnt == 0) & ~centre]], [subface[(cnt == 0) & ~centre]]
 
-            def add(rows, *triangles):
+            def add(rows, *triangles, parts=parts, part_faces=part_faces, subface=subface):
                 for t in triangles:
                     parts.append(np.stack(t, axis=1))
                     part_faces.append(subface[rows])

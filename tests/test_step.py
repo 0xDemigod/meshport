@@ -200,7 +200,7 @@ def test_hostile_files_are_bounded():
     except MeshportError:
         pass
     looped = data.replace(b"EDGE_CURVE('',#", b"EDGE_CURVE('',#", 1)
-    line = [ln for ln in looped.split(b"\n") if b"=CIRCLE(" in ln][0]
+    line = next(ln for ln in looped.split(b"\n") if b"=CIRCLE(" in ln)
     ref = line.split(b"=")[0]
     looped = looped.replace(line, ref + b"=SURFACE_CURVE(''," + ref + b",(),.CURVE_3D.);")  # a curve that stands for itself
     with pytest.raises(MeshportError):
