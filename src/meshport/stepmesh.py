@@ -26,7 +26,7 @@ from .stepgeom import Quality, refine_params
 
 MAX_ROUNDS = 80
 SLACK = 1.5            # how much rounder than the outline's own steps an edge inside a face may be
-FLAT_CORNER = 2.9      # radians: a triangle with a corner this wide is nearly a line
+NEARBY = 0.1           # of an edge's length: a point this close to its middle is as good as on it
 BEND = 0.05            # the sine of the least turn that makes a point of an outline a corner
 MAX_OUTLINE = 40_000   # points around one face
 
@@ -370,6 +370,11 @@ class Mesher:
             j = int(np.abs(np.mod(b.uv[:, c] - target[c] + period / 2, period) - period / 2).argmin())
             buv = b.uv.copy()
             buv[:, c] += period * np.round((target[c] - buv[j, c]) / period)
+            other = s.period[1 - c]
+            if other:  # closed the other way too (a torus): the band on the side the face lies, left of its loop
+                side = 1.0 if (flip != (c == 0)) else -1.0
+                apart = (buv[:, 1 - c].mean() - a.uv[:, 1 - c].mean()) * side
+                buv[:, 1 - c] += side * other * (math.floor(-apart / other) + 1)
             order = np.r_[j:len(buv), 0:j]
             seq = np.concatenate([buv[j:], buv[:j] - e])
             suv, sxyz, sgid = self._seam(s, target, seq[0])
@@ -601,15 +606,17 @@ class Mesher:
                     off = self._gap(face[w], self.uv[va[w]] * (1 - f) + self.uv[vb[w]] * f, pa[w] * (1 - f) + pb[w] * f)[1]
                     gap[w] = np.maximum(gap[w], 1.125 * off)
             cut = q.split(gap, length, SLACK)
-            # (nor from splitting the long side of a triangle that is nearly a line: the new point would
-            # sit on the corner across from it. Swapping such sides instead went round in circles.)
+            # An edge whose middle already has a point of one of its triangles sitting on it is left alone: a
+            # split would put a second point there. (Joining that point to the corner beyond the edge
+            # instead went round in circles on faces with seams and poles.)
             vc, vd = sub[h1 // 3, (h1 % 3 + 2) % 3], sub[h2 // 3, (h2 % 3 + 2) % 3]
-            cut &= (_corner(self.xyz, vc, va, vb) <= FLAT_CORNER) & (_corner(self.xyz, vd, va, vb) <= FLAT_CORNER)
+            cut &= (_norm(self.xyz[vc] - mid) >= NEARBY * length) & (_norm(self.xyz[vd] - mid) >= NEARBY * length)
+            busy = np.zeros(len(sub), bool)
             flat = np.abs(_area2(self.nuv, sub[:, 0], sub[:, 1], sub[:, 2])) <= 1e-13
             cut &= ~(flat[h1 // 3] & flat[h2 // 3])  # between two triangles without area nothing can be gained
             centre = np.zeros(len(sub), bool)
             centre_uv = centre_xyz = centre_normal = None
-            wt = np.flatnonzero(wavy[subface])
+            wt = np.flatnonzero(wavy[subface] & ~busy)
             if len(wt):  # and a triangle may bulge in its middle with all its edges in place
                 pair = np.full(len(sub) * 3, -1)
                 pair[h1] = pair[h2] = np.arange(len(h1))
@@ -629,7 +636,7 @@ class Mesher:
             ci = np.flatnonzero(cut)
             if len(ci):  # one edge of each triangle at most, the worst first: the swaps after it thin out the rest
                 cut = np.zeros(len(h1), bool)
-                taken = np.zeros(len(sub), bool)
+                taken = busy.copy()
                 for _ in range(6):
                     ci = ci[~taken[h1[ci] // 3] & ~taken[h2[ci] // 3]]
                     if not len(ci):
@@ -639,7 +646,13 @@ class Mesher:
                     taken[h1[pick] // 3] = taken[h2[pick] // 3] = True
             n_cut, n_centre = int(cut.sum()), int(centre.sum())
             if not n_cut and not n_centre:
-                return
+                if not busy.any():
+                    return
+                self.tri[sel] = sub
+                active = np.zeros(len(self.surfaces), bool)
+                active[subface[busy]] = True
+                self._flip(np.flatnonzero(active[self.tface]))
+                continue
             if len(self.tri) + 3 * (n_cut + n_centre) > self.max_triangles:
                 raise MeshportError(f"This STEP file needs too many triangles (over {self.max_triangles:,}); "
                                     "it may be damaged, or try a coarser detail")
@@ -689,6 +702,7 @@ class Mesher:
             active = np.zeros(len(self.surfaces), bool)
             active[face[cut]] = True
             active[subface[centre]] = True
+            active[subface[busy]] = True
             self._flip(np.flatnonzero(active[self.tface]))
         kinds = sorted({self.surfaces[f].kind for f in np.flatnonzero(active)})
         raise MeshportError(f"A face of this STEP file (a {kinds[0]}) couldn't be brought within the tolerance")

@@ -1,0 +1,262 @@
+"""STEP reading: Part 21 text, solids made of planes, cylinders, cones, spheres, tori and B-spline
+surfaces, units, placed copies, the detail levels, what gets refused, and STL writing. The files are
+written by hand in stepfile.py, each with a volume or area known from its formula."""
+
+import math
+import subprocess
+import sys
+from pathlib import Path
+
+import numpy as np
+import pytest
+from stepfile import StepWriter, box, bump, cone, cylinder, sphere, torus
+
+import meshport
+from meshport import MeshportError, step, step21
+
+TESTS = Path(__file__).parent
+
+
+def triangles(scene) -> np.ndarray:
+    """(T, 3, 3) corners in world space."""
+    out = []
+    for node, world in scene.walk():
+        if node.mesh is not None:
+            p = node.mesh.positions @ world[:3, :3].T + world[:3, 3]
+            out.append(p[node.mesh.corners.reshape(-1, 3)])
+    return np.concatenate(out)
+
+
+def open_edges(tri: np.ndarray) -> int:
+    """Edges not shared by exactly two triangles, corners welded where they are equal."""
+    _, index = np.unique(tri.reshape(-1, 3).round(12), axis=0, return_inverse=True)
+    f = index.reshape(-1, 3)
+    e = np.sort(np.concatenate([f[:, [0, 1]], f[:, [1, 2]], f[:, [2, 0]]]), axis=1)
+    return int(np.count_nonzero(np.unique(e, axis=0, return_counts=True)[1] != 2))
+
+
+def volume(tri: np.ndarray) -> float:
+    """Signed: positive when the triangles face outward."""
+    return float(np.einsum("ij,ij->i", tri[:, 0], np.cross(tri[:, 1], tri[:, 2])).sum() / 6)
+
+
+def area(tri: np.ndarray) -> float:
+    return float(np.linalg.norm(np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0]), axis=1).sum() / 2)
+
+
+def solid(make, *args, unit="mm", **more) -> bytes:
+    w = StepWriter()
+    return w.file([make(w, *args, **more)], unit)
+
+
+def test_part21_values():
+    text = (b"ISO-10303-21;\nHEADER;\nFILE_SCHEMA(('CONFIG_CONTROL_DESIGN'));\nENDSEC;\nDATA; /* a note; with a semicolon */\n"
+            b"#1=THING('it''s; here',(1,2.5,-3.E-2),.T.,$,*,#2,LENGTH_MEASURE(25.4),((#2,#3),()));\n"
+            b"#2 = ( LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT(.MILLI.,.METRE.) );\n#3=OTHER();\nENDSEC;\nEND-ISO-10303-21;\n")
+    f = step21.File(text)
+    assert f.schema == "CONFIG_CONTROL_DESIGN" and sorted(f.raw) == [1, 2, 3]
+    thing = f[1]
+    assert thing.name == "THING"
+    assert thing.args == ["it's; here", [1, 2.5, -0.03], "T", None, None, 2, ("LENGTH_MEASURE", [25.4]), [[2, 3], []]]
+    assert isinstance(thing.args[2], step21.Enum) and isinstance(thing.args[5], step21.Ref) and isinstance(thing.args[1][0], int)
+    assert f[2].parts == {"LENGTH_UNIT": [], "NAMED_UNIT": [None], "SI_UNIT": ["MILLI", "METRE"]}
+    assert f.named("SI_UNIT") == [2] and f.named("THING", "OTHER") == [1, 3]
+    with pytest.raises(KeyError):
+        f[9]
+
+
+def test_box_is_twelve_triangles():
+    scene = step.read(solid(box, 30, 20, 10))
+    tri = triangles(scene)
+    assert len(tri) == 12 and open_edges(tri) == 0
+    assert volume(tri) == pytest.approx(6000e-9, rel=1e-12)   # outward, in cubic meters
+    assert area(tri) == pytest.approx(2200e-6, rel=1e-12)
+    assert np.allclose(np.ptp(tri.reshape(-1, 3), axis=0), [0.030, 0.010, 0.020])  # Y is up in a scene
+
+
+@pytest.mark.parametrize("seam", [True, False])
+def test_cylinder_with_and_without_a_seam(seam):
+    tri = triangles(step.read(solid(cylinder, 5, 20, seam=seam)))
+    assert open_edges(tri) == 0
+    assert volume(tri) == pytest.approx(math.pi * 25 * 20 * 1e-9, rel=1e-3)
+    assert area(tri) == pytest.approx(2 * math.pi * 5 * 25 * 1e-6, rel=1e-3)
+
+
+@pytest.mark.parametrize("make, args, exact, surface", [
+    (sphere, (7,), 4 / 3 * math.pi * 343, 4 * math.pi * 49),
+    (cone, (6, 10), math.pi * 36 * 10 / 3, math.pi * 6 * math.hypot(6, 10) + math.pi * 36),
+    (torus, (10, 3), 2 * math.pi ** 2 * 10 * 9, 4 * math.pi ** 2 * 30),
+])
+def test_surfaces_that_close_or_end_in_a_point(make, args, exact, surface):
+    tri = triangles(step.read(solid(make, *args)))
+    assert open_edges(tri) == 0
+    assert volume(tri) == pytest.approx(exact * 1e-9, rel=2e-3)
+    assert area(tri) == pytest.approx(surface * 1e-6, rel=2e-2)
+
+
+def test_bspline_surface_is_followed():
+    w = StepWriter()
+    tri = triangles(step.read(w.file([bump(w, 0.4)], kind="MANIFOLD_SURFACE_SHAPE_REPRESENTATION")))
+    n = 1500  # the sheet is z = 4 h u (1 - u) v (1 - v): its area by the midpoint rule
+    u = (np.arange(n) + 0.5) / n
+    zx = 1.6 * (1 - 2 * u)[:, None] * (u * (1 - u))[None, :]
+    exact = float(np.sqrt(1 + zx ** 2 + zx.T ** 2).mean())
+    assert area(tri) == pytest.approx(exact * 1e-6, rel=1e-3)
+    assert len(tri) > 50 and exact > 1.02   # two flat triangles from corner to corner would be 2% short
+
+
+@pytest.mark.parametrize("unit, meters", [("mm", 0.001), ("inch", 0.0254), ("metre", 1.0)])
+def test_units_are_honoured(unit, meters):
+    tri = triangles(step.read(solid(box, 3, 2, 1, unit=unit)))
+    assert np.allclose(np.ptp(tri.reshape(-1, 3), axis=0), np.array([3, 1, 2]) * meters)
+
+
+def test_detail_levels():
+    data = solid(sphere, 7)
+    exact = 4 / 3 * math.pi * 343e-9
+    counts, errors = [], []
+    for detail in ("coarse", "normal", "fine"):
+        tri = triangles(step.read(data, detail=detail))
+        assert open_edges(tri) == 0
+        counts.append(len(tri))
+        errors.append(abs(volume(tri) - exact) / exact)
+    assert counts[0] < counts[1] < counts[2] and errors[0] > errors[1] > errors[2]
+    assert errors[1] < 1e-3 and errors[2] < 2e-4
+    with pytest.raises(MeshportError, match="Detail"):
+        step.read(data, detail="finest")
+
+
+def test_copies_are_placed():
+    w = StepWriter()
+    tri = triangles(step.read(w.file([box(w, 1, 1, 1)], places=[(0, 0, 0), (10, 0, 0), (0, 0, 5)])))
+    assert len(tri) == 36 and volume(tri) == pytest.approx(3e-9)
+    assert np.allclose(np.ptp(tri.reshape(-1, 3), axis=0), [0.011, 0.006, 0.001])
+
+
+def test_a_solid_the_file_keeps_twice_is_read_once():
+    w = StepWriter()
+    body = box(w, 1, 1, 1)
+    data = w.file([body])
+    again = data.replace(b"ENDSEC;\nEND-ISO", b"#9000=SHAPE_REPRESENTATION('view',(" + body.encode() + b"),#9001);\n"
+                         b"#9001=(GEOMETRIC_REPRESENTATION_CONTEXT(3) REPRESENTATION_CONTEXT('','3D'));\nENDSEC;\nEND-ISO")
+    assert again != data and len(triangles(step.read(again))) == 12
+
+
+@pytest.mark.parametrize("old, new, name", [
+    (b"CYLINDRICAL_SURFACE('',", b"OFFSET_SURFACE('',", "OFFSET_SURFACE"),
+    (b"CIRCLE('',", b"HYPERBOLA('',", "HYPERBOLA"),
+    (b"MANIFOLD_SOLID_BREP(", b"FACETED_BREP(", "FACETED_BREP"),
+    (b"EDGE_LOOP(", b"POLY_LOOP(", "POLY_LOOP"),
+])
+def test_unknown_entities_are_refused_by_name(old, new, name):
+    data = solid(cylinder, 5, 20)
+    assert old in data
+    with pytest.raises(MeshportError, match=name):
+        step.read(data.replace(old, new))
+
+
+def test_stl_is_binary_millimetres_z_up(tmp_path):
+    path = tmp_path / "part.stp"
+    path.write_bytes(solid(box, 30, 20, 10))
+    scene = meshport.load(path)   # found by its first line, whatever the extension
+    assert len(triangles(scene)) == 12
+    out = tmp_path / "part.stl"
+    meshport.save(scene, out)
+    raw = out.read_bytes()
+    assert len(raw) == 84 + 50 * 12 and int.from_bytes(raw[80:84], "little") == 12
+    rec = np.frombuffer(raw, np.dtype([("n", "<f4", 3), ("v", "<f4", (3, 3)), ("a", "<u2")]), offset=84)
+    assert np.allclose(np.ptp(rec["v"].reshape(-1, 3), axis=0), [30, 20, 10])
+    assert np.allclose(np.linalg.norm(rec["n"], axis=1), 1)
+    assert volume(rec["v"].astype(np.float64)) == pytest.approx(6000)
+    with pytest.raises(MeshportError, match="STL"):
+        meshport.load(out)
+    with pytest.raises(MeshportError, match="STEP"):
+        meshport.write(scene, "step")
+
+
+def test_the_watertight_check_can_fail():
+    tri = triangles(step.read(solid(cylinder, 5, 20)))
+    assert open_edges(tri) == 0 and open_edges(tri[1:]) == 3
+
+
+@pytest.mark.parametrize("damage, why", [
+    (lambda d: d.replace(b"ISO-10303-21;", b"ISO-10303-99;"), "ISO-10303-21"),
+    (lambda d: d[:d.index(b"DATA;")], "DATA"),
+    (lambda d: d.replace(b"CLOSED_SHELL('',(", b"CLOSED_SHELL('',(#99999,"), "#99999"),
+    (lambda d: d.replace(b"DIRECTION('',(0.0,0.0,1.0))", b"DIRECTION('',(0.0,0.0,0.0))"), "direction"),
+    (lambda d: d.replace(b"CIRCLE('',", b"CIRCLE(" + b"(" * 200 + b"'',"), "bracket"),
+    (lambda d: d.replace(b",5.0)", b",1.E400)"), "damaged"),
+])
+def test_damaged_files_give_a_clear_error(damage, why):
+    with pytest.raises(MeshportError, match=why):
+        step.read(damage(solid(cylinder, 5, 20)))
+
+
+def test_hostile_files_are_bounded():
+    data = solid(cylinder, 5, 20)
+    huge = data.replace(b"CIRCLE('',", b"CIRCLE('',", 1).replace(b",5.0)", b",5.E12)")  # circles of 5e12, a tolerance of nothing
+    try:
+        step.read(huge, detail="fine")
+    except MeshportError:
+        pass
+    looped = data.replace(b"EDGE_CURVE('',#", b"EDGE_CURVE('',#", 1)
+    line = [ln for ln in looped.split(b"\n") if b"=CIRCLE(" in ln][0]
+    ref = line.split(b"=")[0]
+    looped = looped.replace(line, ref + b"=SURFACE_CURVE(''," + ref + b",(),.CURVE_3D.);")  # a curve that stands for itself
+    with pytest.raises(MeshportError):
+        step.read(looped)
+
+
+_DAMAGE = r"""
+import random, sys, time
+import meshport
+from meshport import MeshportError, step
+from stepfile import StepWriter, box, bump, cone, cylinder, sphere, torus
+rounds = int(sys.argv[1])
+files = []
+for make, args in ((box, (3, 2, 1)), (cylinder, (5, 20)), (sphere, (7,)), (cone, (6, 10)), (torus, (10, 3))):
+    w = StepWriter()
+    files.append(w.file([make(w, *args)]))
+w = StepWriter()
+files.append(w.file([bump(w, 0.4)], kind="MANIFOLD_SURFACE_SHAPE_REPRESENTATION"))
+rng = random.Random(21)
+read = refused = 0
+bad, slowest, start = [], 0.0, time.perf_counter()
+for i in range(rounds):
+    b = bytearray(files[i % len(files)])
+    r = rng.random()
+    if r < 0.3:
+        b = b[:rng.randrange(len(b))]
+    else:
+        for _ in range(rng.randint(1, 6)):
+            at = rng.randrange(len(b))
+            b[at] = b[at] ^ (1 << rng.randrange(8)) if r < 0.7 else rng.choice(b"0123456789#(),.-E'")
+    t = time.perf_counter()
+    try:
+        step.read(bytes(b), detail="coarse")
+        read += 1
+    except MeshportError:
+        refused += 1
+    except BaseException as e:
+        bad.append(f"{i}: {type(e).__name__}: {e}")
+    slowest = max(slowest, time.perf_counter() - t)
+print(f"read {read} refused {refused} crashed {len(bad)} slowest {slowest:.2f}s total {time.perf_counter() - start:.1f}s")
+for line in bad[:5]:
+    print(line)
+sys.exit(1 if bad or slowest > 20 else 0)
+"""
+
+
+def test_damaged_file_loop():
+    """Cut-short and bit-flipped files: 0 crashes and 0 hangs is the pass mark (its own Python, so a
+    hang fails this test instead of stopping the run)."""
+    proc = subprocess.Popen([sys.executable, "-c", _DAMAGE, "400"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                            text=True, cwd=TESTS)
+    try:
+        out, _ = proc.communicate(timeout=300)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.communicate()
+        pytest.fail("still running after 300 s")
+    assert proc.returncode == 0, out
+    assert " crashed 0 " in out, out

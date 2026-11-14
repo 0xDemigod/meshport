@@ -1,0 +1,170 @@
+"""Small STEP files written by hand for the tests: boundary representations of simple solids, as a CAD
+system would export them (AP214 text, one product, units as asked)."""
+
+from __future__ import annotations
+
+import math
+
+UNITS = {
+    "mm": "(LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT(.MILLI.,.METRE.))",
+    "metre": "(LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT($,.METRE.))",
+}
+
+
+def num(x) -> str:
+    text = repr(float(x))
+    return text if "." in text or "e" not in text else text.replace("e", ".e")
+
+
+class StepWriter:
+    def __init__(self):
+        self.lines: list[str] = []
+        self.edges: dict = {}
+
+    def add(self, text: str) -> str:
+        self.lines.append(text)
+        return f"#{len(self.lines)}"
+
+    def point(self, p) -> str:
+        return self.add(f"CARTESIAN_POINT('',({num(p[0])},{num(p[1])},{num(p[2])}))")
+
+    def direction(self, d) -> str:
+        return self.add(f"DIRECTION('',({num(d[0])},{num(d[1])},{num(d[2])}))")
+
+    def placement(self, origin=(0, 0, 0), z=(0, 0, 1), x=(1, 0, 0)) -> str:
+        return self.add(f"AXIS2_PLACEMENT_3D('',{self.point(origin)},{self.direction(z)},{self.direction(x)})")
+
+    def vertex(self, p) -> str:
+        return self.add(f"VERTEX_POINT('',{self.point(p)})")
+
+    def line(self, a, b, pa, pb) -> str:
+        d = [q - p for p, q in zip(pa, pb)]
+        vector = self.add(f"VECTOR('',{self.direction(d)},1.)")
+        return self.add(f"EDGE_CURVE('',{a},{b},{self.add(f'LINE({chr(39)}{chr(39)},{self.point(pa)},{vector})')},.T.)")
+
+    def circle(self, a, b, placement, radius) -> str:
+        return self.add(f"EDGE_CURVE('',{a},{b},{self.add(f'CIRCLE({chr(39)}{chr(39)},{placement},{num(radius)})')},.T.)")
+
+    def loop(self, edges) -> str:
+        oriented = [self.add(f"ORIENTED_EDGE('',*,*,{e},{'.T.' if forward else '.F.'})") for e, forward in edges]
+        return self.add(f"EDGE_LOOP('',({','.join(oriented)}))")
+
+    def face(self, surface, loops, same=True, points=()) -> str:
+        bounds = [self.add(f"FACE_BOUND('',{self.loop(edges)},.T.)") for edges in loops]
+        bounds += [self.add(f"FACE_BOUND('',{self.add(f'VERTEX_LOOP({chr(39)}{chr(39)},{v})')},.T.)") for v in points]
+        return self.add(f"ADVANCED_FACE('',({','.join(bounds)}),{surface},{'.T.' if same else '.F.'})")
+
+    def solid(self, faces) -> str:
+        return self.add(f"MANIFOLD_SOLID_BREP('',{self.add(f'CLOSED_SHELL({chr(39)}{chr(39)},({chr(44).join(faces)}))')})")
+
+    def sheet(self, faces) -> str:
+        shell = self.add(f"OPEN_SHELL('',({','.join(faces)}))")
+        return self.add(f"SHELL_BASED_SURFACE_MODEL('',({shell}))")
+
+    def context(self, unit: str) -> str:
+        if unit == "inch":
+            mm = self.add(UNITS["mm"])
+            measure = self.add(f"LENGTH_MEASURE_WITH_UNIT(LENGTH_MEASURE(25.4),{mm})")
+            length = self.add(f"(CONVERSION_BASED_UNIT('INCH',{measure}) LENGTH_UNIT() NAMED_UNIT({self.add('DIMENSIONAL_EXPONENTS(1.,0.,0.,0.,0.,0.,0.)')}))")
+        else:
+            length = self.add(UNITS[unit])
+        angle = self.add("(NAMED_UNIT(*) PLANE_ANGLE_UNIT() SI_UNIT($,.RADIAN.))")
+        return self.add(f"(GEOMETRIC_REPRESENTATION_CONTEXT(3) GLOBAL_UNIT_ASSIGNED_CONTEXT(({length},{angle})) "
+                        "REPRESENTATION_CONTEXT('','3D'))")
+
+    def product(self, representation: str) -> None:
+        app = self.add("APPLICATION_CONTEXT('core data for automotive mechanical design processes')")
+        product = self.add(f"PRODUCT('part','part','',({self.add(f'PRODUCT_CONTEXT({chr(39)}{chr(39)},{app},{chr(39)}mechanical{chr(39)})')}))")
+        formation = self.add(f"PRODUCT_DEFINITION_FORMATION('','',{product})")
+        frame = self.add(f"PRODUCT_DEFINITION_CONTEXT('part definition',{app},'design')")
+        definition = self.add(f"PRODUCT_DEFINITION('design','',{formation},{frame})")
+        shape = self.add(f"PRODUCT_DEFINITION_SHAPE('','',{definition})")
+        self.add(f"SHAPE_DEFINITION_REPRESENTATION({shape},{representation})")
+
+    def file(self, items, unit: str = "mm", kind: str = "ADVANCED_BREP_SHAPE_REPRESENTATION", places=None) -> bytes:
+        """The whole file: the items in one representation, owned by a product. places: put that
+        representation into the product's own at each of these origins instead (mapped items)."""
+        context = self.context(unit)
+        shape = self.add(f"{kind}('',({','.join(items)}),{context})")
+        if places is not None:
+            origin = self.placement()
+            source = self.add(f"REPRESENTATION_MAP({origin},{shape})")
+            mapped = [self.add(f"MAPPED_ITEM('',{source},{self.placement(p)})") for p in places]
+            shape = self.add(f"SHAPE_REPRESENTATION('',({','.join(mapped)}),{context})")
+        self.product(shape)
+        body = "\n".join(f"#{i + 1}={line};" for i, line in enumerate(self.lines))
+        return ("ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION((''),'2;1');\nFILE_NAME('test','',(''),(''),'','','');\n"
+                "FILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }'));\nENDSEC;\nDATA;\n"
+                + body + "\nENDSEC;\nEND-ISO-10303-21;\n").encode("ascii")
+
+
+def box(w: StepWriter, a: float, b: float, c: float, origin=(0.0, 0.0, 0.0)) -> str:
+    ox, oy, oz = origin
+    corners = [(ox + x, oy + y, oz + z) for x in (0, a) for y in (0, b) for z in (0, c)]
+    v = [w.vertex(p) for p in corners]
+    edges: dict = {}
+
+    def edge(i, j):
+        key = (min(i, j), max(i, j))
+        if key not in edges:
+            edges[key] = w.line(v[key[0]], v[key[1]], corners[key[0]], corners[key[1]])
+        return edges[key], i < j
+
+    faces = []
+    for ring, normal, x in (((0, 1, 3, 2), (-1, 0, 0), (0, 1, 0)), ((4, 6, 7, 5), (1, 0, 0), (0, 1, 0)),
+                            ((0, 4, 5, 1), (0, -1, 0), (1, 0, 0)), ((2, 3, 7, 6), (0, 1, 0), (1, 0, 0)),
+                            ((0, 2, 6, 4), (0, 0, -1), (1, 0, 0)), ((1, 5, 7, 3), (0, 0, 1), (1, 0, 0))):
+        plane = w.add(f"PLANE('',{w.placement(corners[ring[0]], normal, x)})")
+        faces.append(w.face(plane, [[edge(i, j) for i, j in zip(ring, ring[1:] + ring[:1])]]))
+    return w.solid(faces)
+
+
+def cylinder(w: StepWriter, r: float, h: float, seam: bool = True) -> str:
+    """seam: the side is one loop that runs up and down a seam (as most systems write it), or else
+    two loops, the bottom and the top circle."""
+    a, b = w.vertex((r, 0, 0)), w.vertex((r, 0, h))
+    bottom, top = w.circle(a, a, w.placement(), r), w.circle(b, b, w.placement((0, 0, h)), r)
+    side = w.add(f"CYLINDRICAL_SURFACE('',{w.placement()},{num(r)})")
+    if seam:
+        line = w.line(a, b, (r, 0, 0), (r, 0, h))
+        wall = w.face(side, [[(bottom, True), (line, True), (top, False), (line, False)]])
+    else:
+        wall = w.face(side, [[(bottom, True)], [(top, False)]])
+    floor = w.face(w.add(f"PLANE('',{w.placement((0, 0, 0), (0, 0, -1))})"), [[(bottom, False)]])
+    roof = w.face(w.add(f"PLANE('',{w.placement((0, 0, h))})"), [[(top, True)]])
+    return w.solid([wall, floor, roof])
+
+
+def sphere(w: StepWriter, r: float) -> str:
+    surface = w.add(f"SPHERICAL_SURFACE('',{w.placement()},{num(r)})")
+    return w.solid([w.face(surface, [], points=[w.vertex((0, 0, -r))])])
+
+
+def cone(w: StepWriter, r: float, h: float) -> str:
+    """A cone standing on its base, its side one face around the base circle up to the tip."""
+    a, tip = w.vertex((r, 0, 0)), w.vertex((0, 0, h))
+    base = w.circle(a, a, w.placement(), r)
+    side = w.add(f"CONICAL_SURFACE('',{w.placement((0, 0, h), (0, 0, -1))},0.,{num(math.atan2(r, h))})")
+    # seen from outside the base circle runs clockwise about the cone's own axis, which points down
+    wall = w.face(side, [[(base, True)]], points=[tip])
+    floor = w.face(w.add(f"PLANE('',{w.placement((0, 0, 0), (0, 0, -1))})"), [[(base, False)]])
+    return w.solid([wall, floor])
+
+
+def torus(w: StepWriter, major: float, minor: float) -> str:
+    a = w.vertex((major + minor, 0, 0))
+    around = w.circle(a, a, w.placement(), major + minor)
+    tube = w.circle(a, a, w.placement((major, 0, 0), (0, -1, 0)), minor)
+    surface = w.add(f"TOROIDAL_SURFACE('',{w.placement()},{num(major)},{num(minor)})")
+    return w.solid([w.face(surface, [[(around, True), (tube, True), (around, False), (tube, False)]])])
+
+
+def bump(w: StepWriter, height: float) -> str:
+    """A unit square sheet that rises to a bump in the middle: one B-spline surface, straight edges."""
+    grid = [[w.point((i / 2, j / 2, height if i == j == 1 else 0.0)) for j in range(3)] for i in range(3)]
+    rows = ",".join("(" + ",".join(row) + ")" for row in grid)
+    surface = w.add(f"B_SPLINE_SURFACE_WITH_KNOTS('',2,2,({rows}),.UNSPECIFIED.,.F.,.F.,.F.,(3,3),(3,3),(0.,1.),(0.,1.),.UNSPECIFIED.)")
+    corners = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)]
+    v = [w.vertex(p) for p in corners]
+    ring = [(w.line(v[i], v[(i + 1) % 4], corners[i], corners[(i + 1) % 4]), True) for i in range(4)]
+    return w.sheet([w.face(surface, [ring])])
