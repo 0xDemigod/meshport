@@ -25,6 +25,9 @@ from .scene import Budget, MeshportError
 from .stepgeom import Quality, refine_params
 
 MAX_ROUNDS = 80
+SLACK = 1.5            # how much rounder than the outline's own steps an edge inside a face may be
+FLAT_CORNER = 2.9      # radians: a triangle with a corner this wide is nearly a line
+BEND = 0.05            # the sine of the least turn that makes a point of an outline a corner
 MAX_OUTLINE = 40_000   # points around one face
 
 
@@ -99,42 +102,25 @@ def _clip(pts: np.ndarray, ring: list) -> np.ndarray:
         q = pts[idx]
         prev, nxt = np.roll(q, 1, axis=0), np.roll(q, -1, axis=0)
         turn = (q[:, 0] - prev[:, 0]) * (nxt[:, 1] - prev[:, 1]) - (q[:, 1] - prev[:, 1]) * (nxt[:, 0] - prev[:, 0])
-        reflex = turn < -eps
-        if not reflex.any():  # nothing bends inward: every true corner is an ear
-            xs, ys = q[:, 0].tolist(), q[:, 1].tolist()
-            i, side, misses = int(np.argmax(turn)), 0, 0
-            while n > 3:
-                i %= n
-                a, c = (i - 1) % n, (i + 1) % n
-                ok = (xs[i] - xs[a]) * (ys[c] - ys[a]) - (ys[i] - ys[a]) * (xs[c] - xs[a]) > eps
-                for near, far, beyond in ((a, c, (a - 1) % n), (c, a, (c + 1) % n)) if ok and n > 4 else ():
-                    # the corner after next must not sit on the cut: what is left would have no area
-                    dx, dy, ex, ey = xs[far] - xs[near], ys[far] - ys[near], xs[beyond] - xs[near], ys[beyond] - ys[near]
-                    if abs(dx * ey - dy * ex) <= eps and dx * ex + dy * ey > 0:
-                        ok = False
-                if ok or misses > n:
-                    out.append((idx[a], idx[i], idx[c]))  # (after a full round without one: a flat corner)
-                    for seq in (idx, xs, ys):
-                        seq.pop(i)
-                    n -= 1
-                    side ^= 1  # the corner before and the one after take turns, which makes a strip
-                    i, misses = i - side, 0
-                else:
-                    i += 1
-                    misses += 1
+        if not (turn < -eps).any():  # nothing bends inward: every corner is an ear
+            _strip(idx, q, out, eps)
+            idx = []
             break
+        # a real corner first: an ear cut where the outline only curves is a triangle that is nearly a line
+        real = turn > BEND * np.linalg.norm(q - prev, axis=1) * np.linalg.norm(nxt - q, axis=1)
         rq = q[turn <= eps]  # what may block an ear: corners bending inward, and points on a straight stretch
-        convex = np.flatnonzero(turn > eps)
-        convex = np.roll(convex, -int(np.searchsorted(convex, last)))
         cut = -1
-        for i in convex:
-            a, b, c = prev[i], q[i], nxt[i]
-            d1 = (b[0] - a[0]) * (rq[:, 1] - a[1]) - (b[1] - a[1]) * (rq[:, 0] - a[0])
-            d2 = (c[0] - b[0]) * (rq[:, 1] - b[1]) - (c[1] - b[1]) * (rq[:, 0] - b[0])
-            d3 = (a[0] - c[0]) * (rq[:, 1] - c[1]) - (a[1] - c[1]) * (rq[:, 0] - c[0])
-            own = (rq == a).all(1) | (rq == b).all(1) | (rq == c).all(1)
-            if not ((d1 >= -eps) & (d2 >= -eps) & (d3 >= -eps) & ~own).any():
-                cut = int(i)
+        for group in (np.flatnonzero(real), np.flatnonzero((turn > eps) & ~real)):
+            for i in np.roll(group, -int(np.searchsorted(group, last))):
+                a, b, c = prev[i], q[i], nxt[i]
+                d1 = (b[0] - a[0]) * (rq[:, 1] - a[1]) - (b[1] - a[1]) * (rq[:, 0] - a[0])
+                d2 = (c[0] - b[0]) * (rq[:, 1] - b[1]) - (c[1] - b[1]) * (rq[:, 0] - b[0])
+                d3 = (a[0] - c[0]) * (rq[:, 1] - c[1]) - (a[1] - c[1]) * (rq[:, 0] - c[0])
+                own = (rq == a).all(1) | (rq == b).all(1) | (rq == c).all(1)
+                if not ((d1 >= -eps) & (d2 >= -eps) & (d3 >= -eps) & ~own).any():
+                    cut = int(i)
+                    break
+            if cut >= 0:
                 break
         if cut < 0:  # no ear: a flat corner, or else the most convex one, is cut anyway
             flat = np.flatnonzero(np.abs(turn) <= eps)
@@ -145,6 +131,39 @@ def _clip(pts: np.ndarray, ring: list) -> np.ndarray:
     if len(idx) == 3:
         out.append(tuple(idx))
     return np.array(out, np.int64).reshape(-1, 3)
+
+
+def _strip(idx: list, q: np.ndarray, out: list, eps: float) -> None:
+    """Triangles of a ring with no corner bending inward, appended to out. The corner before a cut
+    and the one after it take turns, which makes a strip rather than a fan. A corner counts when it
+    really turns and when what is left after cutting it still has area: not when the next point along
+    sits on the cut. Only when a whole round finds none is a slight turn, then anything, taken."""
+    xs, ys = q[:, 0].tolist(), q[:, 1].tolist()
+    n = len(idx)
+    i, side, misses = 0, 0, 0
+    while n > 3:
+        i %= n
+        a, c = (i - 1) % n, (i + 1) % n
+        level = misses // n
+        ax, ay, cx, cy = xs[i] - xs[a], ys[i] - ys[a], xs[c] - xs[i], ys[c] - ys[i]
+        ok = ax * cy - ay * cx > (BEND * math.sqrt((ax * ax + ay * ay) * (cx * cx + cy * cy)) if level == 0 else eps)
+        for near, far, beyond in ((a, c, (a - 1) % n), (c, a, (c + 1) % n)) if ok else ():
+            dx, dy, ex, ey = xs[far] - xs[near], ys[far] - ys[near], xs[beyond] - xs[near], ys[beyond] - ys[near]
+            straight = BEND * math.sqrt((dx * dx + dy * dy) * (ex * ex + ey * ey)) if level == 0 else eps
+            if abs(dx * ey - dy * ex) <= straight and dx * ex + dy * ey > 0:
+                ok = False
+        if ok or level >= 2:
+            out.append((idx[a], idx[i], idx[c]))
+            for seq in (idx, xs, ys):
+                seq.pop(i)
+            n -= 1
+            side ^= 1
+            i, misses = i - side, 0
+        else:
+            i += 1
+            misses += 1
+    if n == 3:
+        out.append(tuple(idx))
 
 
 def _corner(xyz, at, a, b):
@@ -439,6 +458,11 @@ class Mesher:
         self.gid, self.vface = np.concatenate(self._gid).astype(np.int64), np.concatenate(self._vface)
         self.tri, self.tface = np.concatenate(self._tri), np.concatenate(self._tface)
         self.curved = np.array([not s.flat for s in self.surfaces], bool)
+        self.normals = np.zeros_like(self.xyz)  # of the surface at each point (none kept on flat faces)
+        starts = np.cumsum([0] + [len(u) for u in self._uv])
+        for f, surface in enumerate(self.surfaces):
+            if not surface.flat:
+                self.normals[starts[f]:starts[f + 1]] = surface.point_normal(self._uv[f])[1]
         self._flip(None)
         self._refine()
         tri = self.gid[self.tri]
@@ -449,6 +473,14 @@ class Mesher:
         positions[self.gid] = self.xyz
         used, tri = np.unique(tri, return_inverse=True)
         return positions[used], tri.reshape(-1, 3)
+
+    def _turned(self, a, b, c):
+        """Which triangles face against their surface. One laid out the right way round can still
+        come out turned over on the solid: at a pole, or thin along a curve of a saddle. Only asked of
+        triangles small enough for the surface to face one way at all three corners."""
+        n = np.cross(self.xyz[b] - self.xyz[a], self.xyz[c] - self.xyz[a])
+        m = self.normals[a] + self.normals[b] + self.normals[c]
+        return (np.einsum("ij,ij->i", m, m) > 7.3) & (np.einsum("ij,ij->i", n, m) < 0)
 
     def _pairs(self, sub):
         """The edges two triangles share, as the two half-edges (triangle * 3 + side) of each."""
@@ -472,7 +504,7 @@ class Mesher:
         that brings the mesh closer to the surface (a diagonal across a cylinder cuts through it, one
         along it lies on it), or keeps it as close and shapes the triangles better: the corners facing
         the edge add up to more than a half turn (Delaunay's rule, measured on the solid itself)."""
-        xyz, nuv, uv, tol, low = self.xyz, self.nuv, self.uv, self.q.tol, 0.25 * self.q.tol
+        xyz, nuv, uv, low = self.xyz, self.nuv, self.uv, 0.25 * self.q.tol
         work = np.arange(len(self.tri)) if sel is None else sel
         for _ in range(60):
             if not len(work):
@@ -485,6 +517,8 @@ class Mesher:
             vc, vd = sub[h1 // 3, (h1 % 3 + 2) % 3], sub[h2 // 3, (h2 % 3 + 2) % 3]
             one, two = _area2(nuv, va, vd, vc), _area2(nuv, vd, vb, vc)
             valid = (one > 1e-13) & (two > 1e-13) & (np.minimum(one, two) > 0.03 * (one + two))  # no new slivers
+            valid &= ~(self._turned(va, vd, vc) | self._turned(vd, vb, vc))
+            righting = valid & (self._turned(va, vb, vc) | self._turned(vb, va, vd))  # a turned triangle put right
             total = _corner(xyz, vc, va, vb) + _corner(xyz, vd, va, vb)
             old, new = np.zeros(len(h1)), np.zeros(len(h1))
             k = np.flatnonzero(valid & self.curved[self.vface[va]])
@@ -493,14 +527,14 @@ class Mesher:
                 old[k] = self._gap(face, (uv[va[k]] + uv[vb[k]]) / 2, (xyz[va[k]] + xyz[vb[k]]) / 2)[1]
                 new[k] = self._gap(face, (uv[vc[k]] + uv[vd[k]]) / 2, (xyz[vc[k]] + xyz[vd[k]]) / 2)[1]
             closer = (new < 0.5 * old) & (old > low)
-            shapely = (total > math.pi + 1e-7) & (new <= np.maximum(old, low)) & (new <= tol)
-            # a triangle with next to no area in the layout (three points along one curved edge) goes first
-            thin = np.minimum(_area2(nuv, va, vb, vc), _area2(nuv, vb, va, vd)) < 0.03 * (one + two)
-            ci = np.flatnonzero(valid & (thin | closer | shapely))
+            # (never into an edge the next round would split again: that goes round in circles)
+            shapely = (total > math.pi + 1e-7) & (new <= np.maximum(old, low)) \
+                & ~self.q.split(new, _norm(xyz[vc] - xyz[vd]), SLACK)
+            ci = np.flatnonzero(valid & (righting | closer | shapely))
             if not len(ci):
                 return
             t1, t2 = h1[ci] // 3, h2[ci] // 3
-            score = np.where(thin[ci], 1e30, np.where(closer[ci], 10.0 + old[ci], total[ci]))
+            score = np.where(righting[ci], 1e30, np.where(closer[ci], 10.0 + old[ci], total[ci]))
             pick = _apart(score, t1, t2, len(sub))  # no triangle in two swaps at once
             ci, t1, t2 = ci[pick], t1[pick], t2[pick]
             sub[t1] = np.stack([va[ci], vd[ci], vc[ci]], axis=1)
@@ -531,7 +565,7 @@ class Mesher:
         gap = np.abs(np.einsum("ij,ij->i", d, normals))
         bare = np.einsum("ij,ij->i", normals, normals) < 0.25  # no normal there: the whole distance
         gap[bare] = _norm(d[bare])
-        return pts, np.maximum(gap, away)
+        return pts, np.maximum(gap, away), normals
 
     def _eval(self, faces, uv) -> np.ndarray:
         out = np.empty((len(uv), 3))
@@ -560,15 +594,21 @@ class Mesher:
             pa, pb = self.xyz[va], self.xyz[vb]
             length = _norm(pb - pa)
             mid_uv = (self.uv[va] + self.uv[vb]) / 2
-            mid, gap = self._gap(face, mid_uv, (pa + pb) / 2)
+            mid, gap, mid_normal = self._gap(face, mid_uv, (pa + pb) / 2)
             w = np.flatnonzero(wavy[face])
             if len(w):  # a chord may cross such a surface at its middle and still be far off elsewhere
                 for f in (1 / 3, 2 / 3):
                     off = self._gap(face[w], self.uv[va[w]] * (1 - f) + self.uv[vb[w]] * f, pa[w] * (1 - f) + pb[w] * f)[1]
                     gap[w] = np.maximum(gap[w], 1.125 * off)
-            cut = q.split(gap, length)
+            cut = q.split(gap, length, SLACK)
+            # (nor from splitting the long side of a triangle that is nearly a line: the new point would
+            # sit on the corner across from it. Swapping such sides instead went round in circles.)
+            vc, vd = sub[h1 // 3, (h1 % 3 + 2) % 3], sub[h2 // 3, (h2 % 3 + 2) % 3]
+            cut &= (_corner(self.xyz, vc, va, vb) <= FLAT_CORNER) & (_corner(self.xyz, vd, va, vb) <= FLAT_CORNER)
+            flat = np.abs(_area2(self.nuv, sub[:, 0], sub[:, 1], sub[:, 2])) <= 1e-13
+            cut &= ~(flat[h1 // 3] & flat[h2 // 3])  # between two triangles without area nothing can be gained
             centre = np.zeros(len(sub), bool)
-            centre_uv = centre_xyz = None
+            centre_uv = centre_xyz = centre_normal = None
             wt = np.flatnonzero(wavy[subface])
             if len(wt):  # and a triangle may bulge in its middle with all its edges in place
                 pair = np.full(len(sub) * 3, -1)
@@ -578,14 +618,14 @@ class Mesher:
                 quiet = ~(inner & cut[hp]).any(1) if len(h1) else np.ones(len(wt), bool)
                 wt, hp, inner = wt[quiet], hp[quiet], inner[quiet]
                 c_uv = self.uv[sub[wt]].mean(1)
-                c_xyz, off = self._gap(subface[wt], c_uv, self.xyz[sub[wt]].mean(1))
+                c_xyz, off, c_normal = self._gap(subface[wt], c_uv, self.xyz[sub[wt]].mean(1))
                 off = off > 1.5 * q.tol
-                wt, hp, inner, c_uv, c_xyz = wt[off], hp[off], inner[off], c_uv[off], c_xyz[off]
+                wt, hp, inner, c_uv, c_xyz, c_normal = wt[off], hp[off], inner[off], c_uv[off], c_xyz[off], c_normal[off]
                 lens = np.where(inner, length[hp] if len(h1) else 0.0, -1.0)
                 has = inner.any(1)
                 cut[hp[has, lens[has].argmax(1)]] = True
                 centre[wt[~has]] = True
-                centre_uv, centre_xyz = c_uv[~has], c_xyz[~has]
+                centre_uv, centre_xyz, centre_normal = c_uv[~has], c_xyz[~has], c_normal[~has]
             ci = np.flatnonzero(cut)
             if len(ci):  # one edge of each triangle at most, the worst first: the swaps after it thin out the rest
                 cut = np.zeros(len(h1), bool)
@@ -610,6 +650,7 @@ class Mesher:
             corners = sub[centre]
             self.uv = np.concatenate([self.uv, mid_uv[cut]] + ([centre_uv] if n_centre else []))
             self.xyz = np.concatenate([self.xyz, mid[cut]] + ([centre_xyz] if n_centre else []))
+            self.normals = np.concatenate([self.normals, mid_normal[cut]] + ([centre_normal] if n_centre else []))
             self.nuv = np.concatenate([self.nuv, (self.nuv[va[cut]] + self.nuv[vb[cut]]) / 2]
                                       + ([self.nuv[corners].mean(1)] if n_centre else []))
             self.vface = np.concatenate([self.vface, face[cut], subface[centre]])

@@ -39,9 +39,11 @@ class Quality:
         angle = min(by_gap, max(self.turn, self.shortest / radius))
         return min(max(angle, TWO_PI / MAX_EDGE_POINTS), TWO_PI / 3)
 
-    def split(self, gap, length):
-        """Which chords are too far from the shape they stand for."""
-        return (gap > self.tol) | ((gap > self.bend * length) & (length > self.shortest))
+    def split(self, gap, length, slack: float = 1.0):
+        """Which chords are too far from the shape they stand for. Edges inside a face get some slack
+        on roundness: held to the very limit the face's outline was cut to, an edge running along the
+        outline one and a half steps away would be split for ever."""
+        return (gap > self.tol) | ((gap > slack * self.bend * length) & (length > self.shortest))
 
 
 def unit(v) -> np.ndarray:

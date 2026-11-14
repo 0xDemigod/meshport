@@ -329,11 +329,8 @@ class _Reader:
                     if source.name != "REPRESENTATION_MAP" or source.args[1] not in reps:
                         continue
                     child = source.args[1]
-                    target = f[inst.args[2]]
-                    if target.name != "AXIS2_PLACEMENT_3D":
-                        if child in {r for _, r in solids} or self._holds_solids(reps, child):
-                            raise _unread(target.name)
-                        continue
+                    if f[inst.args[2]].name != "AXIS2_PLACEMENT_3D" or f[source.args[0]].name != "AXIS2_PLACEMENT_3D":
+                        continue  # a camera's view of the shape, for a drawing: not a place in the assembly
                     links.append((child, ref, self._matrix(inst.args[2], scale[ref][0])
                                   @ np.linalg.inv(self._matrix(source.args[0], scale[child][0]))))
         if not solids:
@@ -347,26 +344,42 @@ class _Reader:
         for child, parent, m in links:
             if find(child) != find(parent):
                 parents.setdefault(find(child), []).append((find(parent), m))
+        # the shapes of products: a solid counts where a chain of links leads up to one of them, so the
+        # copies a file keeps for drawings and notes are not meshed a second time
+        owned = set()
+        for ref in f.by_name.get("SHAPE_DEFINITION_REPRESENTATION", []):
+            a = f[ref].args
+            shape = f[a[0]] if len(a) >= 2 and isinstance(a[0], Ref) and a[0] in f.raw else None
+            if shape is not None and shape.name == "PRODUCT_DEFINITION_SHAPE" and a[1] in reps \
+                    and isinstance(shape.args[2], Ref) and f[shape.args[2]].name.startswith("PRODUCT_DEFINITION"):
+                owned.add(find(a[1]))
         placed: dict[int, list] = {}
         nodes = Budget(MAX_NODES, f"This STEP file places too many parts (over {MAX_NODES:,}); it may be damaged")
 
-        def placements(g, above=()):
-            if g in placed:
-                return placed[g]
+        def placements(g, anywhere, above=()):
+            if (g, anywhere) in placed:
+                return placed[g, anywhere]
             if g in above or len(above) > MAX_DEPTH:
                 raise ValueError("an assembly that holds itself")
             if g not in parents:
-                out = [np.eye(4)]
+                out = [np.eye(4)] if anywhere or g in owned else []
             else:
-                out = [w @ m for p, m in parents[g] for w in placements(p, (*above, g))]
+                out = [w @ m for p, m in parents[g] for w in placements(p, anywhere, (*above, g))]
+                if not out and g in owned:
+                    out = [np.eye(4)]
             nodes.spend(len(out))
-            placed[g] = out
+            placed[g, anywhere] = out
             return out
 
-        return solids, {ref: (placements(find(ref)), scale[ref]) for _, ref in solids}
-
-    def _holds_solids(self, reps, ref) -> bool:
-        return any(isinstance(i, Ref) and i in self.f.raw and self.f[i].name in _SOLIDS for i in reps[ref][0])
+        for anywhere in (False, True):  # a file that ties no solid to a product: every solid where it stands
+            found: dict[int, tuple] = {}
+            for item, ref in solids:
+                seen = found.setdefault(item, ({}, scale[ref]))[0]
+                for m in placements(find(ref), anywhere):
+                    seen.setdefault(tuple(np.round(m, 9).ravel()), m)
+            if any(seen for seen, _ in found.values()):
+                break
+        return [(item, list(seen.values()), units) for item, (seen, units) in found.items() if seen]
 
     def _which_is_part(self, relationship, first, second):
         """Of the two representations an assembly link joins, (the part's, the assembly's)."""
@@ -498,10 +511,8 @@ class _Reader:
         return mesher.finish()
 
     def scene(self) -> Scene:
-        solids, where = self._structure()
         ready, low, high = [], [], []
-        for item, rep in solids:
-            placements, (scale, angle) = where[rep]
+        for item, placements, (scale, angle) in self._structure():
             self.angle = angle
             faces, lo, hi = self._topology(self._solid(item))
             box = np.array([[x, y, z] for x in (lo[0], hi[0]) for y in (lo[1], hi[1]) for z in (lo[2], hi[2])]) * scale
