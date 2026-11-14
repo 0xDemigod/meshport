@@ -92,18 +92,18 @@ def _join_holes(pts: np.ndarray, ring: list, holes: list) -> list:
     return ring
 
 
-def _clip(pts: np.ndarray, ring: list) -> np.ndarray:
+def _clip(pts: np.ndarray, ring: list, xyz: np.ndarray) -> np.ndarray:
     """Triangles of a counter-clockwise ring that may touch itself along cuts to its holes. Every
     point of the ring ends up in a triangle (a point on a straight stretch in one without area), so
     the faces next door still meet this one point for point."""
-    idx, out, eps, last, side = list(ring), [], 1e-13, 0, 0
+    idx, out, eps, last = list(ring), [], 1e-13, 0
     while len(idx) > 3:
         n = len(idx)
         q = pts[idx]
         prev, nxt = np.roll(q, 1, axis=0), np.roll(q, -1, axis=0)
         turn = (q[:, 0] - prev[:, 0]) * (nxt[:, 1] - prev[:, 1]) - (q[:, 1] - prev[:, 1]) * (nxt[:, 0] - prev[:, 0])
         if not (turn < -eps).any():  # nothing bends inward: every corner is an ear
-            _strip(idx, q, out, eps)
+            _strip(idx, q, xyz[idx].tolist(), out, eps)
             idx = []
             break
         # a real corner first: an ear cut where the outline only curves is a triangle that is nearly a line
@@ -127,21 +127,26 @@ def _clip(pts: np.ndarray, ring: list) -> np.ndarray:
             cut = int(flat[0]) if len(flat) else int(turn.argmax())
         out.append((idx[cut - 1], idx[cut], idx[(cut + 1) % n]))
         idx.pop(cut)
-        side ^= 1  # the corner before the cut and the one after take turns: a strip, not a fan
-        last = cut - side
+        # next the corner before the cut or the one after, whichever leaves the shorter cut on the solid:
+        # a strip between the two sides, not a fan from one corner
+        n -= 1
+        a, c = idx[(cut - 2) % n], idx[(cut - 1) % n]
+        last = cut - 1 if _norm((xyz[a] - xyz[idx[cut % n]])[None])[0] < _norm((xyz[c] - xyz[idx[(cut + 1) % n]])[None])[0] else cut
     if len(idx) == 3:
         out.append(tuple(idx))
     return np.array(out, np.int64).reshape(-1, 3)
 
 
-def _strip(idx: list, q: np.ndarray, out: list, eps: float) -> None:
-    """Triangles of a ring with no corner bending inward, appended to out. The corner before a cut
-    and the one after it take turns, which makes a strip rather than a fan. A corner counts when it
-    really turns and when what is left after cutting it still has area: not when the next point along
-    sits on the cut. Only when a whole round finds none is a slight turn, then anything, taken."""
+def _strip(idx: list, q: np.ndarray, p: list, out: list, eps: float) -> None:
+    """Triangles of a ring with no corner bending inward, appended to out (p: where its points are
+    on the solid). After a cut, the corner before it or the one after is cut next, whichever leaves
+    the shorter cut on the solid: that makes a strip between two sides rather than a fan, and pairs
+    the points of the sides by where they are, not by their count. A corner counts when it really
+    turns and when what is left after cutting it still has area: not when the next point along sits
+    on the cut. Only when a whole round finds none is a slight turn, then anything, taken."""
     xs, ys = q[:, 0].tolist(), q[:, 1].tolist()
     n = len(idx)
-    i, side, misses = 0, 0, 0
+    i, misses = 0, 0
     while n > 3:
         i %= n
         a, c = (i - 1) % n, (i + 1) % n
@@ -155,11 +160,12 @@ def _strip(idx: list, q: np.ndarray, out: list, eps: float) -> None:
                 ok = False
         if ok or level >= 2:
             out.append((idx[a], idx[i], idx[c]))
-            for seq in (idx, xs, ys):
+            for seq in (idx, xs, ys, p):
                 seq.pop(i)
             n -= 1
-            side ^= 1
-            i, misses = i - side, 0
+            before, a, c, after = p[(i - 2) % n], p[(i - 1) % n], p[i % n], p[(i + 1) % n]
+            shorter = math.dist(before, c) < math.dist(a, after)
+            i, misses = (i - 1 if shorter else i), 0
         else:
             i += 1
             misses += 1
@@ -190,6 +196,51 @@ def _apart(score, t1, t2, count: int) -> np.ndarray:
     np.maximum.at(best, t1, rank)
     np.maximum.at(best, t2, rank)
     return (best[t1] == rank) & (best[t2] == rank)
+
+
+def _drop_lines(tri: np.ndarray, positions: np.ndarray) -> np.ndarray:
+    """tri without the triangles whose three corners lie on one line, wherever taking them out leaves
+    every edge they touch with two triangles or none. They cover nothing, but two of them back to
+    back along one edge (up a cone to its tip, say) make that edge one that four triangles share."""
+    p = positions[tri]
+    e = np.stack([p[:, 1] - p[:, 0], p[:, 2] - p[:, 1], p[:, 0] - p[:, 2]], axis=1)
+    lines = np.flatnonzero(_norm(np.cross(e[:, 0], e[:, 2])) <= 1e-6 * np.einsum("ijk,ijk->ij", e, e).max(1))
+    if not len(lines) or len(lines) > 200_000:
+        return tri
+    n = int(tri.max()) + 1
+    keys = np.minimum(tri, tri[:, [1, 2, 0]]) * n + np.maximum(tri, tri[:, [1, 2, 0]])
+    uniq, counts = np.unique(keys, return_counts=True)
+    uses = dict(zip(uniq.tolist(), counts.tolist()))
+    rows = dict(zip(lines.tolist(), keys[lines].tolist()))
+    group = {i: i for i in rows}  # the line triangles that share edges go or stay together
+
+    def find(i):
+        while group[i] != i:
+            group[i] = group[group[i]]
+            i = group[i]
+        return i
+
+    first: dict = {}
+    for i, edges in rows.items():
+        for k in edges:
+            if k in first:
+                group[find(i)] = find(first[k])
+            else:
+                first[k] = i
+    members: dict = {}
+    for i in rows:
+        members.setdefault(find(i), []).append(i)
+    keep = np.ones(len(tri), bool)
+    for together in members.values():
+        gone: dict = {}
+        for i in together:
+            for k in rows[i]:
+                gone[k] = gone.get(k, 0) + 1
+        if all(uses[k] - d in (0, 2) for k, d in gone.items()):
+            for k, d in gone.items():
+                uses[k] -= d
+            keep[together] = False
+    return tri[keep]
 
 
 class Mesher:
@@ -258,12 +309,13 @@ class Mesher:
             if _area(nuv[starts[k]:starts[k + 1]]) > 0:
                 hole.reverse()
             holes.append(hole)
-        tri = _clip(nuv, _join_holes(nuv, ring, holes) if holes else ring)
+        xyz = np.concatenate([lp.xyz for lp in rings])
+        tri = _clip(nuv, _join_holes(nuv, ring, holes) if holes else ring, xyz)
         index = len(self.surfaces)
         self._uv.append(uv)
         self._nuv.append(nuv)
         self._gid.append(np.concatenate([lp.gid for lp in rings]))
-        self._xyz.append(np.concatenate([lp.xyz for lp in rings]))
+        self._xyz.append(xyz)
         self._vface.append(np.full(len(uv), index))
         self._tri.append(tri + self._nv)
         self._tface.append(np.full(len(tri), index))
@@ -356,7 +408,7 @@ class Mesher:
     def _seam(self, s, a, b):
         """A cut through the face from a to b in (u, v), as new points between them fine enough to
         follow the surface: (uv, positions, numbers)."""
-        ts = refine_params(lambda t: s.evaluate(a + np.asarray(t)[:, None] * (b - a)), np.array([0.0, 0.5, 1.0]), self.q)[1:-1]
+        ts = refine_params(lambda t: s.evaluate(a + np.asarray(t)[:, None] * (b - a)), np.array([0.0, 1.0]), self.q)[1:-1]
         uv = a + ts[:, None] * (b - a)
         return uv, s.evaluate(uv), self.new_points(len(ts))
 
@@ -477,6 +529,7 @@ class Mesher:
         tri = tri[(tri[:, 0] != tri[:, 1]) & (tri[:, 1] != tri[:, 2]) & (tri[:, 2] != tri[:, 0])]
         positions = np.zeros((self.count, 3))
         positions[self.gid] = self.xyz
+        tri = _drop_lines(tri, positions)
         used, tri = np.unique(tri, return_inverse=True)
         return positions[used], tri.reshape(-1, 3)
 
