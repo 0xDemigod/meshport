@@ -3,6 +3,7 @@ surfaces, units, placed copies, the detail levels, what gets refused, and STL wr
 written by hand in stepfile.py, each with a volume or area known from its formula."""
 
 import math
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -250,8 +251,11 @@ sys.exit(1 if bad or slowest > 20 else 0)
 def test_damaged_file_loop():
     """Cut-short and bit-flipped files: 0 crashes and 0 hangs is the pass mark (its own Python, so a
     hang fails this test instead of stopping the run)."""
+    # the child must load the meshport under test, not another copy that happens to be installed
+    here = str(Path(meshport.__file__).resolve().parents[1])
+    env = {**os.environ, "PYTHONPATH": os.pathsep.join(p for p in (here, os.environ.get("PYTHONPATH")) if p)}
     proc = subprocess.Popen([sys.executable, "-c", _DAMAGE, "400"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                            text=True, cwd=TESTS)
+                            text=True, cwd=TESTS, env=env)
     try:
         out, _ = proc.communicate(timeout=300)
     except subprocess.TimeoutExpired:
