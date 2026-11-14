@@ -30,7 +30,8 @@ from .scene import (
 
 FORMATS = {"fbx": "FBX", "glb": "glTF binary", "gltf": "glTF", "3ds": "Autodesk 3DS",
            "usd": "USD", "usda": "USD text", "usdc": "USD binary", "usdz": "USD package", "abc": "Alembic",
-           "blend": "Blender (read only)", "obj": "Wavefront OBJ"}
+           "blend": "Blender (read only)", "obj": "Wavefront OBJ", "step": "STEP (read only)", "stp": "STEP (read only)",
+           "stl": "STL (write only)"}
 _USD = ("usd", "usda", "usdc", "usdz")
 
 __all__ = ["FORMATS", "Animation", "Channel", "Image", "Light", "Material", "Mesh", "MeshportError", "Morph", "Node", "Scene",
@@ -60,6 +61,12 @@ def _module(fmt: str):
     if fmt == "obj":
         from . import obj
         return obj
+    if fmt in ("step", "stp"):
+        from . import step
+        return step
+    if fmt == "stl":
+        from . import stl
+        return stl
     raise MeshportError(f"meshport doesn't handle .{fmt} files (it handles {', '.join(FORMATS)})")
 
 
@@ -70,6 +77,8 @@ def _sniff(data: bytes) -> str | None:
         return "fbx"
     if data[:2] == b"MM" and data[6:8] in (b"\x02\x00", b"==", b"\x00\xb0"):  # then version, editor or keyframer
         return "3ds"
+    if data[:64].lstrip(b"\xef\xbb\xbf \t\r\n").startswith(b"ISO-10303-21"):
+        return "step"
     if data[:5] == b"Ogawa":
         return "abc"
     if data[:7] == b"BLENDER":
@@ -115,6 +124,8 @@ def write(scene: Scene, fmt: str, ascii: bool = False) -> bytes:
         raise MeshportError("OBJ is a set of files (.obj, .mtl, textures): write it with save()")
     if fmt == "blend":
         raise MeshportError("meshport reads .blend files but can't write them")
+    if fmt in ("step", "stp"):
+        raise MeshportError("meshport reads STEP files but can't write them")
     mod = _module(fmt)
     if fmt in ("glb", "gltf"):
         return mod.write(scene, binary=fmt == "glb")
