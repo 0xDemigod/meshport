@@ -470,7 +470,7 @@ class _Reader:
                 loops.append(edges)
             if not loops:
                 boxes.append(surface.box())
-            out.append((surface, turned != (same != "T"), loops, loose))
+            out.append((surface, turned != (same != "T"), loops, loose, same == "T"))
         points = [self._vertex_point(v) for v in corners]
         boxes = [b for b in boxes if len(b)] + ([np.array(points)] if points else [])
         if not boxes:
@@ -508,11 +508,11 @@ class _Reader:
                 got = edges[ref] = (np.concatenate([[g0], mesher.new_points(len(pts) - 2), [g1]]), pts)
             return got
 
-        for surface, turned, loops, loose in faces:
+        for surface, turned, loops, loose, same in faces:
             segs = []
             for loop in loops:
                 segs.append([edge(ref) if forward else tuple(x[::-1] for x in edge(ref)) for ref, forward in loop])
-            mesher.face(surface, turned, segs, [vertex(v) for v in loose])
+            mesher.face(surface, turned, segs, [vertex(v) for v in loose], same)
         return mesher.finish()
 
     def scene(self) -> Scene:

@@ -264,3 +264,60 @@ def test_damaged_file_loop():
         pytest.fail("still running after 300 s")
     assert proc.returncode == 0, out
     assert " crashed 0 " in out, out
+
+
+def welded_open_edges(scene) -> int:
+    """Open edges as an STL reader sees them: corners welded where their 32-bit positions are equal."""
+    rec = np.frombuffer(meshport.write(scene, "stl"), np.dtype([("n", "<f4", 3), ("v", "<f4", (3, 3)), ("a", "<u2")]), offset=84)
+    _, index = np.unique(rec["v"].reshape(-1, 3), axis=0, return_inverse=True)
+    f = index.reshape(-1, 3)
+    f = f[(f[:, 0] != f[:, 1]) & (f[:, 1] != f[:, 2]) & (f[:, 2] != f[:, 0])]
+    e = np.sort(np.concatenate([f[:, [0, 1]], f[:, [1, 2]], f[:, [2, 0]]]), axis=1)
+    return int(np.count_nonzero(np.unique(e, axis=0, return_counts=True)[1] != 2))
+
+
+@pytest.mark.parametrize("side", [1, -1])
+def test_a_face_that_runs_over_a_cones_tip(side):
+    from stepfile import half_cone
+    scene = step.read(solid(half_cone, 6, 10, side))
+    tri = triangles(scene)
+    assert welded_open_edges(scene) == 0
+    assert volume(tri) == pytest.approx(math.pi * 36 * 10 / 6 * 1e-9, rel=1e-3)
+    assert area(tri) == pytest.approx((math.pi * 6 * math.hypot(6, 10) / 2 + math.pi * 18 + 60) * 1e-6, rel=1e-3)
+
+
+def test_an_outline_that_is_off_its_surface():
+    """Files are only so exact: here the circles of a cylinder are 0.6% wider than its surface."""
+    data = solid(cylinder, 5, 20)
+    assert b"CYLINDRICAL_SURFACE" in data
+    head, tail = data.split(b"CYLINDRICAL_SURFACE", 1)
+    scene = step.read(head + b"CYLINDRICAL_SURFACE" + tail.replace(b",5.0)", b",4.97)", 1))
+    tri = triangles(scene)
+    assert welded_open_edges(scene) == 0 and len(tri) < 3000
+    assert volume(tri) == pytest.approx(math.pi * 25 * 20 * 1e-9, rel=1e-2)
+
+
+def test_a_torus_band_between_two_circles():
+    from stepfile import bullnose
+    big, small, height = 10.0, 3.0, 5.0
+    scene = step.read(solid(bullnose, big, small, height))
+    tri = triangles(scene)
+    exact = math.pi * big ** 2 * small + math.pi * small ** 2 / 4 * 2 * math.pi * (big + 4 * small / (3 * math.pi)) \
+        + math.pi * (big + small) ** 2 * height
+    surface = math.pi * big ** 2 + math.pi * small / 2 * 2 * math.pi * (big + 2 * small / math.pi) \
+        + 2 * math.pi * (big + small) * height + math.pi * (big + small) ** 2
+    assert welded_open_edges(scene) == 0
+    assert volume(tri) == pytest.approx(exact * 1e-9, rel=1e-3)
+    assert area(tri) == pytest.approx(surface * 1e-6, rel=1e-3)
+
+
+@pytest.mark.parametrize("make, args, surface", [
+    (sphere, (7,), 4 * math.pi * 49),
+    (cone, (6, 10), math.pi * 6 * math.hypot(6, 10) + math.pi * 36),
+    (torus, (10, 3), 4 * math.pi ** 2 * 30),
+])
+def test_no_triangle_lies_folded_over(make, args, surface):
+    """Triangles folded back over their neighbours show as area the surface doesn't have."""
+    scene = step.read(solid(make, *args))
+    assert welded_open_edges(scene) == 0
+    assert area(triangles(scene)) == pytest.approx(surface * 1e-6, rel=1e-3)

@@ -22,11 +22,11 @@ import numpy as np
 
 from .blendcurve import _area, _inside
 from .scene import Budget, MeshportError
-from .stepgeom import Quality, refine_params
+from .stepgeom import TWO_PI, Quality, refine_params
 
 MAX_ROUNDS = 80
 SLACK = 1.5            # how much rounder than the outline's own steps an edge inside a face may be
-FLAT_CORNER = 2.9      # radians: a triangle with a corner this wide is nearly a line
+NEARBY = 0.1           # of an edge's length: a point this close to its middle is as good as on it
 BEND = 0.05            # the sine of the least turn that makes a point of an outline a corner
 MAX_OUTLINE = 40_000   # points around one face
 
@@ -243,6 +243,95 @@ def _drop_lines(tri: np.ndarray, positions: np.ndarray) -> np.ndarray:
     return tri[keep]
 
 
+def _corner2(p, at, a, b):
+    """The angle at one point of the layout between two others."""
+    u, w = p[a] - p[at], p[b] - p[at]
+    return np.arctan2(np.abs(u[:, 0] * w[:, 1] - u[:, 1] * w[:, 0]), u[:, 0] * w[:, 0] + u[:, 1] * w[:, 1])
+
+
+class _Flat:
+    """A face laid flat by stretching its surface's parameters, so that triangles shaped well when
+    flat are the ones wanted on the solid. Mostly that means to lengths on the solid. Where the
+    surface is straight one way (along a cylinder, up a cone, along an extrusion) that way is
+    squeezed until the whole face is about one step of its outline tall: the triangles then run
+    from side to side along the straight lines, which lie in the surface. On a torus each way is
+    measured in the steps its own roundness asks for."""
+
+    def __init__(self, s, uv):
+        self.s = s
+        lo, hi = uv.min(0), uv.max(0)
+        if s.kind == "plane":
+            self.scale = np.ones(2)
+        elif s.kind == "torus":
+            self.scale = np.sqrt([abs(s.major + s.minor * math.cos(float(uv[:, 1].mean()))), s.minor])
+        else:  # how far a step in each parameter goes, measured over the face
+            grid = np.stack(np.meshgrid(np.linspace(lo[0], hi[0], 5), np.linspace(lo[1], hi[1], 5)), axis=-1).reshape(-1, 2)
+            step = np.where(hi > lo, hi - lo, 1.0) * 1e-4
+            self.scale = np.ones(2)
+            for c in (0, 1):
+                d = np.zeros(2)
+                d[c] = step[c]
+                far = float(_norm(s.evaluate(grid + d) - s.evaluate(grid - d)).mean()) / (2 * step[c])
+                self.scale[c] = far if far > 1e-12 and math.isfinite(far) else 1.0
+            if s.kind in ("cylinder", "cone", "surface of linear extrusion") and hi[1] > lo[1]:
+                du, dv = np.abs(np.diff(uv[:, 0])) * self.scale[0], np.abs(np.diff(uv[:, 1])) * self.scale[1]
+                steps = du[(du > 0) & (dv < 0.2 * du)]
+                if len(steps):
+                    self.scale[1] = min(self.scale[1], float(np.median(steps)) / (hi[1] - lo[1]))
+
+    def to_xy(self, uv):
+        return uv * self.scale
+
+    def to_xyz(self, xy):
+        return self.s.evaluate(xy / self.scale)
+
+    def gap(self, a, b, mid):
+        return _norm(mid - (a + b) / 2)
+
+
+class _Stereo:
+    """A sphere seen from a point of it that the face doesn't reach, thrown onto a plane
+    (stereographic projection): circles stay circles, so triangles shaped well on the plane are
+    shaped well on the sphere, and the sphere's own poles and seam are points like any other."""
+
+    def __init__(self, s, q):
+        self.s, self.q = s, q
+        e1 = np.cross(q, [1.0, 0.0, 0.0] if abs(q[0]) < 0.9 else [0.0, 1.0, 0.0])
+        self.e1 = e1 / np.linalg.norm(e1)
+        self.e2 = np.cross(self.e1, q)  # seen from outside the sphere, the plane keeps the way round
+
+    def points(self, xyz):
+        p = (xyz - self.s.o) / self.s.r
+        return np.stack([p @ self.e1, p @ self.e2], axis=1) / (1.0 - p @ self.q)[:, None]
+
+    def to_xyz(self, xy):
+        d = np.einsum("ij,ij->i", xy, xy)[:, None]
+        return self.s.o + self.s.r * (2 * xy[:, :1] * self.e1 + 2 * xy[:, 1:] * self.e2 + (d - 1) * self.q) / (d + 1)
+
+    def gap(self, a, b, mid):
+        return self.s.r - _norm((a + b) / 2 - self.s.o)
+
+
+def _unseamed(loops: list) -> list:
+    """Loops without the edges they run along and straight back (a sphere's seam): on a surface
+    laid out without a seam they bound nothing."""
+    out, todo = [], [list(segs) for segs in loops]
+    while todo:
+        segs = todo.pop()
+        for i in range(len(segs)):
+            for j in range(i + 1, len(segs)):
+                a, b = segs[i][0], segs[j][0]
+                if len(a) == len(b) and a[0] == b[-1] and a[-1] == b[0] and (a == b[::-1]).all():
+                    todo += [part for part in (segs[i + 1:j], segs[j + 1:] + segs[:i]) if part]
+                    break
+            else:
+                continue
+            break
+        else:
+            out.append(segs)
+    return out
+
+
 class Mesher:
     """Collects the faces of one solid, then makes its triangles: face() for each, then finish()."""
 
@@ -250,8 +339,12 @@ class Mesher:
         self.q, self.budget, self.max_triangles = quality, budget, max_triangles
         self.count = 0   # points made so far; a point's number is the same in every face that uses it
         self.pole_tol = quality.shortest * 0.05
+        self.reach = 0.0
         self.surfaces, self.flips = [], []
-        self._uv, self._nuv, self._gid, self._xyz, self._vface, self._tri, self._tface = [], [], [], [], [], [], []
+        self._xy, self._nxy, self._gid, self._xyz, self._vface, self._tri, self._tface = [], [], [], [], [], [], []
+        self._off = []   # how far each point of an outline is from its face's surface (files are only so exact)
+        self._bias = self._biased = 0
+        self.charts = []
         self._nv = 0
 
     def new_points(self, n: int) -> np.ndarray:
@@ -262,11 +355,20 @@ class Mesher:
 
     # ---- one face: its loops laid out in (u, v), then cut into triangles
 
-    def face(self, surface, flip: bool, loops: list, loose=()) -> None:
+    def face(self, surface, flip: bool, loops: list, loose=(), same: bool = True) -> None:
         """loops: for each edge loop, its edges in order as (point numbers, positions), each running
-        the way the loop does; loose: the (number, position) of bounds that are a single point."""
+        the way the loop does; loose: the (number, position) of bounds that are a single point;
+        same: whether the face looks the way its surface does (its loops then run with the face on
+        their left, seen from outside)."""
         s = surface
-        made = [lp for lp in (self._loop(s, segs) for segs in loops) if lp is not None]
+        if s.kind == "cone":  # the widest the cone gets in this face
+            every = np.concatenate([x for segs in loops for _, x in segs]) if loops else np.zeros((0, 3))
+            d = every - s.o
+            self.reach = float(np.hypot(d @ s.x, d @ s.y).max(initial=0.0))
+        if s.kind == "sphere":
+            self._sphere(s, flip, same, loops)
+            return
+        made = [lp for lp in (self._laid(s, segs) for segs in loops) if lp is not None]
         closed = [lp for lp in made if lp.wind == (0, 0)]
         winding = [lp for lp in made if lp.wind != (0, 0)]
         if winding:
@@ -290,38 +392,88 @@ class Mesher:
                         hole.uv = hole.uv + shift
                         break
         rings = [outer, *closed]
-        uv = np.concatenate([lp.uv for lp in rings])
-        if len(uv) > MAX_OUTLINE:
-            raise MeshportError(f"A face of this STEP file has too many points around it ({len(uv):,})")
-        if len(outer.uv) < 3:
-            return
-        low, size = uv.min(0), np.ptp(uv, axis=0)
-        nuv = (uv - low) / np.where(size > 0, size, 1.0)
-        starts = np.cumsum([0] + [len(lp.uv) for lp in rings])
+        chart = _Flat(s, np.concatenate([lp.uv for lp in rings]))
+        self._outline(s, chart, flip, [(chart.to_xy(lp.uv), lp.gid, lp.xyz) for lp in rings])
+
+    def _outline(self, s, chart, flip: bool, rings: list) -> None:
+        """One face from its loops laid flat as (layout points, numbers, positions), the outer one
+        first: cut into triangles and put with the others."""
+        kept = []
+        for xy, gid, xyz in rings:  # a point met twice running (a pole, laid flat) is one corner
+            gid = np.asarray(gid, np.int64)
+            apart = (gid != np.roll(gid, 1)) | (_norm(xy - np.roll(xy, 1, axis=0)) > 1e-12 * (1.0 + np.abs(xy).max()))
+            if apart.sum() >= 3:
+                kept.append((xy[apart], gid[apart], xyz[apart]))
+            elif not kept:
+                return
+        xy = np.concatenate([r[0] for r in kept])
+        if len(xy) > MAX_OUTLINE:
+            raise MeshportError(f"A face of this STEP file has too many points around it ({len(xy):,})")
+        nxy = (xy - xy.min(0)) / (float(np.ptp(xy, axis=0).max()) or 1.0)
+        starts = np.cumsum([0] + [len(r[0]) for r in kept])
         ring = list(range(starts[1]))
-        if _area(nuv[:starts[1]]) < 0:
+        if _area(nxy[:starts[1]]) < 0:
             ring.reverse()
         holes = []
-        for k in range(1, len(rings)):
-            if len(rings[k].uv) < 3:
-                continue
+        for k in range(1, len(kept)):
             hole = list(range(starts[k], starts[k + 1]))
-            if _area(nuv[starts[k]:starts[k + 1]]) > 0:
+            if _area(nxy[starts[k]:starts[k + 1]]) > 0:
                 hole.reverse()
             holes.append(hole)
-        xyz = np.concatenate([lp.xyz for lp in rings])
-        tri = _clip(nuv, _join_holes(nuv, ring, holes) if holes else ring, xyz)
+        xyz = np.concatenate([r[2] for r in kept])
+        tri = _clip(nxy, _join_holes(nxy, ring, holes) if holes else ring, xyz)
         index = len(self.surfaces)
-        self._uv.append(uv)
-        self._nuv.append(nuv)
-        self._gid.append(np.concatenate([lp.gid for lp in rings]))
+        self._xy.append(xy)
+        self._nxy.append(nxy)
+        self._gid.append(np.concatenate([r[1] for r in kept]))
         self._xyz.append(xyz)
-        self._vface.append(np.full(len(uv), index))
+        self._off.append(_norm(xyz - chart.to_xyz(xy)))
+        self._vface.append(np.full(len(xy), index))
         self._tri.append(tri + self._nv)
         self._tface.append(np.full(len(tri), index))
-        self._nv += len(uv)
+        self._nv += len(xy)
         self.surfaces.append(s)
+        self.charts.append(chart)
         self.flips.append(bool(flip))
+
+    def _sphere(self, s, flip: bool, same: bool, loops: list) -> None:
+        """A face of a sphere: its loops need no laying out along the sphere's own parameters, only a
+        point of the sphere that the face leaves free to look at it from."""
+        rings = []
+        for segs in _unseamed(loops):
+            segs = [(g, x) for g, x in segs if len(g) > 2 or g[0] != g[-1]]
+            if segs:
+                rings.append((np.concatenate([g[:-1] for g, _ in segs]), np.concatenate([x[:-1] for _, x in segs])))
+        rings = [r for r in rings if len(r[0]) >= 3]
+        if not rings:  # the whole sphere: two halves that share their rim
+            n = max(math.ceil(TWO_PI / self.q.angle(s.r) - 1e-9), 3)
+            t = TWO_PI * np.arange(n)[:, None] / n
+            rim, gid = s.o + s.r * (np.cos(t) * s.x + np.sin(t) * s.y), self.new_points(n)
+            for q in (s.z, -s.z):
+                chart = _Stereo(s, q)
+                self._outline(s, chart, flip, [(chart.points(rim), gid, rim)])
+            return
+        unit = (np.concatenate([x for _, x in rings]) - s.o) / s.r
+        tries = [np.array(v, np.float64) for v in ((1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1))]
+        tries += [np.array([i, j, k]) / math.sqrt(3) for i in (-1, 1) for j in (-1, 1) for k in (-1, 1)]
+        for _, x in rings:
+            mean = (x - s.o).mean(0)
+            if np.linalg.norm(mean) > 1e-6 * s.r:
+                tries += [mean / np.linalg.norm(mean), -mean / np.linalg.norm(mean)]
+        best = None
+        for q in tries:  # free of the face: seen from there the loop around all the others runs the right way
+            room = float((1.0 - unit @ q).min())
+            if room < 1e-4 or (best is not None and room <= best[0]):
+                continue
+            chart = _Stereo(s, q)
+            areas = [_area(chart.points(x)) for _, x in rings]
+            if (areas[int(np.argmax(np.abs(areas)))] > 0) == same:
+                best = (room, chart, areas)
+        if best is None:
+            raise MeshportError("A face of this STEP file covers its sphere in a way meshport can't lay out")
+        _, chart, areas = best
+        order = np.argsort(-np.abs(areas))
+        self._outline(s, chart, flip, [(chart.points(rings[k][1]), rings[k][0], rings[k][1]) for k in order])
 
     def _loop(self, s, segs) -> _Loop | None:
         per = s.period
@@ -377,6 +529,19 @@ class Mesher:
                 self._pole_run(s, c, end, start, last[1][-1], last[2][-1], emit)
         return _Loop(np.concatenate(uvs), np.concatenate(gids), np.concatenate(xyzs), tuple(wind))
 
+    def _laid(self, s, segs) -> _Loop | None:
+        """One loop laid out. Where it runs over a pole, its two sides may lie half a turn apart, and
+        which way round the pole's edge then goes is not given: the way that closes the loop is taken."""
+        self._bias = self._biased = 0
+        loop = self._loop(s, segs)
+        if loop is not None and s.poles and loop.wind != (0, 0):
+            self._bias = -(loop.wind[0] or loop.wind[1])
+            again = self._loop(s, segs)
+            if again is not None and self._biased and again.wind == (0, 0):
+                loop = again
+        self._bias = 0
+        return loop
+
     def _join(self, s, prev, piece, emit) -> None:
         """Put piece where prev ends; when they meet at a pole, add the pole's own edge between them."""
         per = s.period
@@ -388,6 +553,9 @@ class Mesher:
             return
         fixed, value, _ = s.poles[prev[4]]
         c = 1 - fixed
+        if per[c] and self._bias and not self._biased:
+            uv[:, c] += self._bias * per[c]
+            self._biased = 1
         gap = uv[0, c] - end[c]
         if per[c] and abs(gap) < 1e-9 * per[c] and len(prev[1]) == len(piece[1]) and (prev[1] == piece[1][::-1]).all():
             # up a seam to the pole and straight back down it: the face goes all the way around
@@ -400,7 +568,10 @@ class Mesher:
 
     def _pole_run(self, s, c, a, b, gid, xyz, emit) -> None:
         """The points between a and b along a pole (not a and b themselves): all the same place."""
-        n = math.ceil(abs(float(b[c] - a[c])) / (s.span[c] / self.q.steps) - 1e-9)
+        step = s.span[c] / self.q.steps
+        if s.kind == "cone":  # as fine as a circle of the cone this far from its tip is cut
+            step = self.q.angle(max(abs(float(xyz @ s.z - s.o @ s.z)) * abs(s.slope), self.reach))
+        n = math.ceil(abs(float(b[c] - a[c])) / step - 1e-9)
         if n > 1:
             t = np.arange(1, n) / n
             emit(a + t[:, None] * (b - a), np.full(n - 1, gid), np.tile(xyz, (n - 1, 1)))
@@ -512,15 +683,10 @@ class Mesher:
         """(positions, triangles): the triangles wound to face out of the solid."""
         if not self._tri:
             return np.zeros((0, 3)), np.zeros((0, 3), np.int64)
-        self.uv, self.nuv, self.xyz = np.concatenate(self._uv), np.concatenate(self._nuv), np.concatenate(self._xyz)
+        self.xy, self.nxy, self.xyz = np.concatenate(self._xy), np.concatenate(self._nxy), np.concatenate(self._xyz)
         self.gid, self.vface = np.concatenate(self._gid).astype(np.int64), np.concatenate(self._vface)
+        self.off = np.concatenate(self._off)
         self.tri, self.tface = np.concatenate(self._tri), np.concatenate(self._tface)
-        self.curved = np.array([not s.flat for s in self.surfaces], bool)
-        self.normals = np.zeros_like(self.xyz)  # of the surface at each point (none kept on flat faces)
-        starts = np.cumsum([0] + [len(u) for u in self._uv])
-        for f, surface in enumerate(self.surfaces):
-            if not surface.flat:
-                self.normals[starts[f]:starts[f + 1]] = surface.point_normal(self._uv[f])[1]
         self._flip(None)
         self._refine()
         tri = self.gid[self.tri]
@@ -532,14 +698,6 @@ class Mesher:
         tri = _drop_lines(tri, positions)
         used, tri = np.unique(tri, return_inverse=True)
         return positions[used], tri.reshape(-1, 3)
-
-    def _turned(self, a, b, c):
-        """Which triangles face against their surface. One laid out the right way round can still
-        come out turned over on the solid: at a pole, or thin along a curve of a saddle. Only asked of
-        triangles small enough for the surface to face one way at all three corners."""
-        n = np.cross(self.xyz[b] - self.xyz[a], self.xyz[c] - self.xyz[a])
-        m = self.normals[a] + self.normals[b] + self.normals[c]
-        return (np.einsum("ij,ij->i", m, m) > 7.3) & (np.einsum("ij,ij->i", n, m) < 0)
 
     def _pairs(self, sub):
         """The edges two triangles share, as the two half-edges (triangle * 3 + side) of each."""
@@ -559,13 +717,13 @@ class Mesher:
         return h1[ok], h2[ok], a, b
 
     def _flip(self, sel) -> None:
-        """Swap the edge between two triangles for the other diagonal of their four corners, wherever
-        that brings the mesh closer to the surface (a diagonal across a cylinder cuts through it, one
-        along it lies on it), or keeps it as close and shapes the triangles better: the corners facing
-        the edge add up to more than a half turn (Delaunay's rule, measured on the solid itself)."""
-        xyz, nuv, uv, low = self.xyz, self.nuv, self.uv, 0.25 * self.q.tol
+        """Swap the edge between two triangles for the other diagonal of their four corners wherever
+        the corners facing it add up to more than a half turn (Delaunay's rule), in the flat layout
+        of the face: there it always comes to an end, and the layouts are made so that what is well
+        shaped flat is well shaped on the solid."""
+        p = self.nxy
         work = np.arange(len(self.tri)) if sel is None else sel
-        for _ in range(60):
+        for _ in range(400):
             if not len(work):
                 return
             sub = self.tri[work]
@@ -574,27 +732,12 @@ class Mesher:
                 return
             va, vb = a[h1], b[h1]
             vc, vd = sub[h1 // 3, (h1 % 3 + 2) % 3], sub[h2 // 3, (h2 % 3 + 2) % 3]
-            one, two = _area2(nuv, va, vd, vc), _area2(nuv, vd, vb, vc)
-            valid = (one > 1e-13) & (two > 1e-13) & (np.minimum(one, two) > 0.03 * (one + two))  # no new slivers
-            valid &= ~(self._turned(va, vd, vc) | self._turned(vd, vb, vc))
-            righting = valid & (self._turned(va, vb, vc) | self._turned(vb, va, vd))  # a turned triangle put right
-            total = _corner(xyz, vc, va, vb) + _corner(xyz, vd, va, vb)
-            old, new = np.zeros(len(h1)), np.zeros(len(h1))
-            k = np.flatnonzero(valid & self.curved[self.vface[va]])
-            if len(k):
-                face = self.vface[va[k]]
-                old[k] = self._gap(face, (uv[va[k]] + uv[vb[k]]) / 2, (xyz[va[k]] + xyz[vb[k]]) / 2)[1]
-                new[k] = self._gap(face, (uv[vc[k]] + uv[vd[k]]) / 2, (xyz[vc[k]] + xyz[vd[k]]) / 2)[1]
-            closer = (new < 0.5 * old) & (old > low)
-            # (never into an edge the next round would split again: that goes round in circles)
-            shapely = (total > math.pi + 1e-7) & (new <= np.maximum(old, low)) \
-                & ~self.q.split(new, _norm(xyz[vc] - xyz[vd]), SLACK)
-            ci = np.flatnonzero(valid & (righting | closer | shapely))
+            total = _corner2(p, vc, va, vb) + _corner2(p, vd, va, vb)
+            ci = np.flatnonzero((total > math.pi + 1e-9) & (_area2(p, va, vd, vc) > 1e-15) & (_area2(p, vd, vb, vc) > 1e-15))
             if not len(ci):
                 return
             t1, t2 = h1[ci] // 3, h2[ci] // 3
-            score = np.where(righting[ci], 1e30, np.where(closer[ci], 10.0 + old[ci], total[ci]))
-            pick = _apart(score, t1, t2, len(sub))  # no triangle in two swaps at once
+            pick = _apart(total[ci], t1, t2, len(sub))  # no triangle in two swaps at once
             ci, t1, t2 = ci[pick], t1[pick], t2[pick]
             sub[t1] = np.stack([va[ci], vd[ci], vc[ci]], axis=1)
             sub[t2] = np.stack([vd[ci], vb[ci], vc[ci]], axis=1)
@@ -605,42 +748,24 @@ class Mesher:
             hot[h1[near] // 3] = hot[h2[near] // 3] = True
             work = work[hot]
 
-    def _gap(self, faces, uv, chord, quick=False):
-        """(the surface at uv, how far the chord points are off the surface there): the larger of the
-        chord point's own distance to the surface and of how far the surface at uv stands above or
-        below it. The first alone would pass a chord whose two ends are one point, reached by going
-        all the way around; the second alone would pass one that cuts across a torus's hole."""
-        pts, normals, away = np.empty((len(uv), 3)), np.empty((len(uv), 3)), np.empty(len(uv))
+    def _lift(self, faces, xy, a, b):
+        """(where on the solid the layout points xy are, how far that is from the chords a to b they
+        are the middles of)."""
+        pts, gap = np.empty((len(xy), 3)), np.empty(len(xy))
         order = np.argsort(faces, kind="stable")
         ordered = faces[order]
         cuts = np.flatnonzero(np.diff(ordered)) + 1
         for lo, hi in zip(np.r_[0, cuts], np.r_[cuts, len(order)]):
             if hi > lo:
-                idx = order[lo:hi]
-                s = self.surfaces[ordered[lo]]
-                pts[idx], normals[idx] = s.point_normal(uv[idx])
-                # (the first measure costs a search on free-form surfaces: left out where only a rough
-                # figure is wanted)
-                away[idx] = 0.0 if quick and s.wavy else s.distance(chord[idx], uv[idx])
-        d = pts - chord
-        gap = np.abs(np.einsum("ij,ij->i", d, normals))
-        bare = np.einsum("ij,ij->i", normals, normals) < 0.25  # no normal there: the whole distance
-        gap[bare] = _norm(d[bare])
-        return pts, np.maximum(gap, away), normals
-
-    def _eval(self, faces, uv) -> np.ndarray:
-        out = np.empty((len(uv), 3))
-        order = np.argsort(faces, kind="stable")
-        ordered = faces[order]
-        cuts = np.flatnonzero(np.diff(ordered)) + 1
-        for lo, hi in zip(np.r_[0, cuts], np.r_[cuts, len(order)]):
-            if hi > lo:
-                idx = order[lo:hi]
-                out[idx] = self.surfaces[ordered[lo]].evaluate(uv[idx])
-        return out
+                idx, chart = order[lo:hi], self.charts[ordered[lo]]
+                pts[idx] = chart.to_xyz(xy[idx])
+                gap[idx] = chart.gap(a[idx], b[idx], pts[idx])
+        return pts, gap
 
     def _refine(self) -> None:
-        """Split triangles until every edge inside a face is within the tolerance of its surface."""
+        """Split the edges inside each face at their middles, where the surface there is too far from
+        the edge, and put the triangles back in shape, until none is left. Edges of the outline are
+        never split: the faces next door share their points."""
         q = self.q
         wavy = np.array([s.wavy for s in self.surfaces], bool)
         active = np.array([not s.flat for s in self.surfaces], bool)
@@ -653,46 +778,37 @@ class Mesher:
             va, vb = a[h1], b[h1]
             face = self.vface[va]
             pa, pb = self.xyz[va], self.xyz[vb]
-            length = _norm(pb - pa)
-            mid_uv = (self.uv[va] + self.uv[vb]) / 2
-            mid, gap, mid_normal = self._gap(face, mid_uv, (pa + pb) / 2)
+            mid_xy = (self.xy[va] + self.xy[vb]) / 2
+            mid, gap = self._lift(face, mid_xy, pa, pb)
+            gap = np.maximum(gap - (self.off[va] + self.off[vb]) / 2, 0.0)  # what the surface adds to the ends' own error
             w = np.flatnonzero(wavy[face])
             if len(w):  # a chord may cross such a surface at its middle and still be far off elsewhere
                 for f in (1 / 3, 2 / 3):
-                    off = self._gap(face[w], self.uv[va[w]] * (1 - f) + self.uv[vb[w]] * f, pa[w] * (1 - f) + pb[w] * f, True)[1]
-                    gap[w] = np.maximum(gap[w], 1.125 * off)
+                    at, chord = self.xy[va[w]] * (1 - f) + self.xy[vb[w]] * f, pa[w] * (1 - f) + pb[w] * f
+                    gap[w] = np.maximum(gap[w], 1.125 * _norm(self._lift(face[w], at, chord, chord)[0] - chord))
+            length = _norm(pb - pa)
             cut = q.split(gap, length, SLACK)
-            # The long side of a triangle that is nearly a line is left alone: a split would put a second
-            # point on the corner across from it, and the splitting after that never ends. (Joining that
-            # corner to the one beyond the edge instead went round in circles on faces with seams and poles.)
+            # (not where a corner of one of the edge's triangles already sits at its middle: a second point there helps nothing)
             vc, vd = sub[h1 // 3, (h1 % 3 + 2) % 3], sub[h2 // 3, (h2 % 3 + 2) % 3]
-            cut &= (_corner(self.xyz, vc, va, vb) <= FLAT_CORNER) & (_corner(self.xyz, vd, va, vb) <= FLAT_CORNER)
-            busy = np.zeros(len(sub), bool)
-            flat = np.abs(_area2(self.nuv, sub[:, 0], sub[:, 1], sub[:, 2])) <= 1e-13
-            cut &= ~(flat[h1 // 3] & flat[h2 // 3])  # between two triangles without area nothing can be gained
+            cut &= (_norm(self.xyz[vc] - mid) > NEARBY * length) & (_norm(self.xyz[vd] - mid) > NEARBY * length)
             centre = np.zeros(len(sub), bool)
-            centre_uv = centre_xyz = centre_normal = None
-            wt = np.flatnonzero(wavy[subface] & ~busy)
-            if len(wt):  # and a triangle may bulge in its middle with all its edges in place
-                pair = np.full(len(sub) * 3, -1)
-                pair[h1] = pair[h2] = np.arange(len(h1))
-                hp = pair.reshape(-1, 3)[wt]
-                inner = hp >= 0
-                quiet = ~(inner & cut[hp]).any(1) if len(h1) else np.ones(len(wt), bool)
-                wt, hp, inner = wt[quiet], hp[quiet], inner[quiet]
-                c_uv = self.uv[sub[wt]].mean(1)
-                c_xyz, off, c_normal = self._gap(subface[wt], c_uv, self.xyz[sub[wt]].mean(1))
-                off = off > 1.5 * q.tol
-                wt, hp, inner, c_uv, c_xyz, c_normal = wt[off], hp[off], inner[off], c_uv[off], c_xyz[off], c_normal[off]
-                lens = np.where(inner, length[hp] if len(h1) else 0.0, -1.0)
-                has = inner.any(1)
-                cut[hp[has, lens[has].argmax(1)]] = True
-                centre[wt[~has]] = True
-                centre_uv, centre_xyz, centre_normal = c_uv[~has], c_xyz[~has], c_normal[~has]
+            centre_xy = centre_xyz = None
+            inner = np.zeros(len(sub), np.int64)  # a triangle with no edge inside its face can only take a point
+            np.add.at(inner, np.concatenate([h1, h2]) // 3, 1)
+            lone = np.flatnonzero((inner == 0) & active[subface])
+            if len(lone):
+                corners = self.xyz[sub[lone]].mean(1)
+                c_xy = self.xy[sub[lone]].mean(1)
+                c_xyz = self._lift(subface[lone], c_xy, corners, corners)[0]
+                off = _norm(c_xyz - corners) > 1.5 * q.tol
+                centre[lone[off]] = True
+                centre_xy, centre_xyz = c_xy[off], c_xyz[off]
+            flat = _area2(self.nxy, sub[:, 0], sub[:, 1], sub[:, 2]) <= 1e-15
+            cut &= ~(flat[h1 // 3] | flat[h2 // 3])  # (next to a triangle without area a split only doubles a point)
             ci = np.flatnonzero(cut)
             if len(ci):  # one edge of each triangle at most, the worst first: the swaps after it thin out the rest
                 cut = np.zeros(len(h1), bool)
-                taken = busy.copy()
+                taken = centre.copy()
                 for _ in range(6):
                     ci = ci[~taken[h1[ci] // 3] & ~taken[h2[ci] // 3]]
                     if not len(ci):
@@ -702,13 +818,7 @@ class Mesher:
                     taken[h1[pick] // 3] = taken[h2[pick] // 3] = True
             n_cut, n_centre = int(cut.sum()), int(centre.sum())
             if not n_cut and not n_centre:
-                if not busy.any():
-                    return
-                self.tri[sel] = sub
-                active = np.zeros(len(self.surfaces), bool)
-                active[subface[busy]] = True
-                self._flip(np.flatnonzero(active[self.tface]))
-                continue
+                return
             if len(self.tri) + 3 * (n_cut + n_centre) > self.max_triangles:
                 raise MeshportError(f"This STEP file needs too many triangles (over {self.max_triangles:,}); "
                                     "it may be damaged, or try a coarser detail")
@@ -717,12 +827,12 @@ class Mesher:
             ids[cut] = nv + np.arange(n_cut)
             centre_ids = nv + n_cut + np.arange(n_centre)
             corners = sub[centre]
-            self.uv = np.concatenate([self.uv, mid_uv[cut]] + ([centre_uv] if n_centre else []))
+            self.xy = np.concatenate([self.xy, mid_xy[cut]] + ([centre_xy] if n_centre else []))
             self.xyz = np.concatenate([self.xyz, mid[cut]] + ([centre_xyz] if n_centre else []))
-            self.normals = np.concatenate([self.normals, mid_normal[cut]] + ([centre_normal] if n_centre else []))
-            self.nuv = np.concatenate([self.nuv, (self.nuv[va[cut]] + self.nuv[vb[cut]]) / 2]
-                                      + ([self.nuv[corners].mean(1)] if n_centre else []))
+            self.nxy = np.concatenate([self.nxy, (self.nxy[va[cut]] + self.nxy[vb[cut]]) / 2]
+                                      + ([self.nxy[corners].mean(1)] if n_centre else []))
             self.vface = np.concatenate([self.vface, face[cut], subface[centre]])
+            self.off = np.concatenate([self.off, np.zeros(n_cut + n_centre)])
             self.gid = np.concatenate([self.gid, self.new_points(n_cut + n_centre)])
             mids = np.full(len(sub) * 3, -1)
             mids[h1], mids[h2] = ids, ids
@@ -758,7 +868,6 @@ class Mesher:
             active = np.zeros(len(self.surfaces), bool)
             active[face[cut]] = True
             active[subface[centre]] = True
-            active[subface[busy]] = True
             self._flip(np.flatnonzero(active[self.tface]))
         kinds = sorted({self.surfaces[f].kind for f in np.flatnonzero(active)})
         raise MeshportError(f"A face of this STEP file (a {kinds[0]}) couldn't be brought within the tolerance")

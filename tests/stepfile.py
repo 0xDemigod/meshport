@@ -168,3 +168,36 @@ def bump(w: StepWriter, height: float) -> str:
     v = [w.vertex(p) for p in corners]
     ring = [(w.line(v[i], v[(i + 1) % 4], corners[i], corners[(i + 1) % 4]), True) for i in range(4)]
     return w.sheet([w.face(surface, [ring])])
+
+
+def half_cone(w: StepWriter, r: float, h: float, side: int = 1) -> str:
+    """Half of a cone standing on its base, cut through its axis (side: the half where y is positive,
+    or -1 for the other): its curved face runs over the tip, where its two straight edges meet half
+    a turn apart."""
+    a, b, tip = w.vertex((r, 0, 0)), w.vertex((-r, 0, 0)), w.vertex((0, 0, h))
+    arc = w.circle(a, b, w.placement(), r) if side > 0 else w.circle(b, a, w.placement(), r)
+    up_a, up_b, across = w.line(a, tip, (r, 0, 0), (0, 0, h)), w.line(b, tip, (-r, 0, 0), (0, 0, h)), w.line(a, b, (r, 0, 0), (-r, 0, 0))
+    cone_surface = w.add(f"CONICAL_SURFACE('',{w.placement((0, 0, h), (0, 0, -1))},0.,{num(math.atan2(r, h))})")
+    floor = w.add(f"PLANE('',{w.placement((0, 0, 0), (0, 0, -1))})")
+    cut = w.add(f"PLANE('',{w.placement((0, 0, 0), (0, -side, 0))})")
+    if side > 0:
+        loops = ([(arc, True), (up_b, True), (up_a, False)], [(arc, False), (across, True)], [(up_a, True), (up_b, False), (across, False)])
+    else:
+        loops = ([(arc, True), (up_a, True), (up_b, False)], [(arc, False), (across, False)], [(up_b, True), (up_a, False), (across, True)])
+    return w.solid([w.face(surface, [loop]) for surface, loop in zip((cone_surface, floor, cut), loops)])
+
+
+def bullnose(w: StepWriter, big: float, small: float, height: float) -> str:
+    """A round post whose top edge is rounded over: the rounding is a band of a torus between two
+    circles, with no seam."""
+    top, rim, foot = w.vertex((big, 0, small)), w.vertex((big + small, 0, 0)), w.vertex((big + small, 0, -height))
+    c_top = w.circle(top, top, w.placement((0, 0, small)), big)
+    c_rim = w.circle(rim, rim, w.placement(), big + small)
+    c_foot = w.circle(foot, foot, w.placement((0, 0, -height)), big + small)
+    faces = [
+        w.face(w.add(f"PLANE('',{w.placement((0, 0, small))})"), [[(c_top, True)]]),
+        w.face(w.add(f"TOROIDAL_SURFACE('',{w.placement()},{num(big)},{num(small)})"), [[(c_rim, True)], [(c_top, False)]]),
+        w.face(w.add(f"CYLINDRICAL_SURFACE('',{w.placement()},{num(big + small)})"), [[(c_foot, True)], [(c_rim, False)]]),
+        w.face(w.add(f"PLANE('',{w.placement((0, 0, -height), (0, 0, -1))})"), [[(c_foot, False)]]),
+    ]
+    return w.solid(faces)
