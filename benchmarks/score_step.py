@@ -15,6 +15,7 @@ mesh with one triangle taken out (watertight) and a mesh moved by 1% of its diag
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import statistics
 import subprocess
@@ -321,6 +322,7 @@ def main() -> int:
     ap.add_argument("--runs", type=int, default=3)
     ap.add_argument("--only", default="", help="only parts whose name contains this")
     ap.add_argument("--quick", action="store_true", help="one run of ours, gmsh's files from the last full run")
+    ap.add_argument("--timeout", type=float, default=300, help="seconds one conversion may take")
     ap.add_argument("--out", type=Path, default=HERE / "results" / "m5-step.json")
     args = ap.parse_args()
     corpus = args.corpus.resolve()
@@ -331,24 +333,42 @@ def main() -> int:
     parts = [p for p in parts if args.only in p[0]]
     cache = corpus / "out" / "gmsh-cache.json"
     cached = json.loads(cache.read_text(encoding="utf-8")) if cache.exists() else {}
+    # a part's row is kept between runs for as long as the code and the settings that made it stay the same
+    code = [SRC / "meshport" / f for f in NEW_CODE] + [Path(__file__).resolve()]
+    signature = hashlib.sha256(b"".join(f.read_bytes() for f in code) + f"{args.detail} {args.runs} {args.timeout}".encode()).hexdigest()
+    kept = corpus / "out" / "rows" / args.detail
+    kept.mkdir(parents=True, exist_ok=True)
 
     rows, control_rows = [], None
     for name, src, exact in parts:
         row = {"part": name, "file": src.relative_to(corpus).as_posix(), "bytes": src.stat().st_size,
                "exact": exact and {k: exact[k] for k in ("truth", "volume_mm3", "area_mm2", "unit")}}
         ref_stl, ref_json = corpus / "ref" / f"{name}.stl", corpus / "ref" / f"{name}.json"
-        if not (ref_stl.exists() and ref_json.exists()) or json.loads(ref_json.read_text(encoding="utf-8")).get("exit_code") != 0:
+        row_file = kept / f"{name}.json"
+        saved = json.loads(row_file.read_text(encoding="utf-8")) if row_file.exists() and not args.quick else {}
+        if saved.get("signature") == signature:
+            rows.append(saved["row"])
+            if control_rows is None and exact and "failed" not in saved["row"]["reference"]:
+                control_rows = controls(load_stl(ref_stl))
+            print(f"{name[:30]:30s} kept from the last run", flush=True)
+            continue
+        known = json.loads(ref_json.read_text(encoding="utf-8")) if ref_json.exists() else {}
+        if not (ref_stl.exists() and known.get("exit_code") == 0) and not known.get("gave_up"):
             for level in range(len(REFERENCE)):
                 info = convert("ref", src, ref_stl, str(level), timeout=900)
                 if info.get("exit_code") == 0:
                     break
+            else:
+                info["gave_up"] = True  # not tried again on the next run
             ref_json.write_text(json.dumps(info), encoding="utf-8")
         ref = json.loads(ref_json.read_text(encoding="utf-8"))
         runs = {"ours": [], "gmsh": []}
         engines = ("ours",) if args.quick else ("ours", "gmsh")
         for turn in range(1 if args.quick else args.runs):
             for engine in (engines if turn % 2 == 0 else engines[::-1]):  # taking turns
-                runs[engine].append(convert(engine, src, corpus / "out" / engine / f"{name}.stl", args.detail))
+                if any(r["exit_code"] is None for r in runs[engine]):
+                    continue  # it ran out of time on this part once: not again
+                runs[engine].append(convert(engine, src, corpus / "out" / engine / f"{name}.stl", args.detail, args.timeout))
         if args.quick:
             runs["gmsh"] = cached.get(name, [])
         else:
@@ -389,6 +409,8 @@ def main() -> int:
             row[engine] = e
         row["versus"] = {m: verdict(row["ours"].get(m), row["gmsh"].get(m), band) for m, band in MEASURES}
         rows.append(row)
+        if not args.quick:
+            row_file.write_text(json.dumps({"signature": signature, "row": row}), encoding="utf-8")
         o, g = row["ours"], row["gmsh"]
         print(f"{name[:30]:30s} ours {'ok ' if o['opened'] else 'NO '} wt {o['watertight'][:4]:4s} vol {o.get('volume_off_reference', -1):7.4f}% "
               f"dist {o.get('distance_worst', -1):7.4f}% tri {o.get('triangles', 0):7d} {o['seconds'] or 0:6.2f}s | gmsh "
@@ -419,6 +441,7 @@ def main() -> int:
         sizes["gmsh_bytes"], sizes["gmsh_note"] = None, str(e)
     result = {"detail": args.detail, "runs": 1 if args.quick else args.runs, "quick": args.quick,
               "marks": {"volume_percent": VOLUME_MARK, "distance_percent_of_diagonal": DISTANCE_MARK, "samples": SAMPLES,
+                        "seconds_allowed": args.timeout,
                         "reference_levels": [list(level) for level in REFERENCE]},
               "controls": control_rows, "totals": totals, "sizes": sizes, "parts": rows}
     args.out.parent.mkdir(parents=True, exist_ok=True)
