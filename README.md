@@ -1,6 +1,6 @@
 # meshport
 
-Read and write FBX, glTF, 3DS, USD, Alembic and OBJ, and read Blender's .blend files, in pure Python. No FBX SDK, no 3D app, no compiled code: just NumPy.
+Read and write FBX, glTF, 3DS, USD, Alembic and OBJ, read Blender's .blend files and STEP CAD files, and write STL, in pure Python. No FBX SDK, no 3D app, no CAD kernel, no compiled code: just NumPy.
 
 What's new: see the [changelog](CHANGELOG.md).
 
@@ -106,6 +106,44 @@ The other formats 3D tools trade in. Until now, reading them from Python meant i
 
 **What USD and Alembic reading leave out.** Curves and points (animated transforms, USD skeletons, blend shapes and animated points come along, see [Animation](#what-it-does)). USD composition covers sublayers, inherits, variants, references, payloads and specializes in USD's strength order, and point instancers become one node per instance sharing the prototype's meshes. Alembic files from before 2013 (HDF5) are refused with a clear error.
 
+## STEP (a preview)
+
+CAD files hold exact solids: faces cut out of planes, cylinders, cones, spheres, tori and free-form surfaces by loops of edges. meshport reads them without a CAD kernel and makes triangles that follow the true surfaces as closely as asked for, with every edge cut into points once and shared by the faces on both sides of it, so a closed solid comes out closed.
+
+```
+meshport part.step part.stl
+```
+
+```python
+from meshport import step
+scene = step.read(open("part.step", "rb").read(), detail="fine")   # "coarse", "normal" (the default) or "fine"
+```
+
+It is measured against gmsh (OpenCASCADE) set up the way Latheport's STEP to STL route sets it up, on 49 parts: 28 of NIST's MBE PMI test cases (CTC, FTC and STC, as AP203 and AP242 files exported by several CAD systems) and 21 parts built to have a known volume, 18 of them from a formula. Each engine converts each part at the "normal" detail in a fresh Python, taking turns, three times; a much finer gmsh mesh of the same part is the reference.
+
+| | **meshport** | gmsh 4.15.2 |
+|---|---|---|
+| Size | **101 KB** of Python | 141 MB |
+| Parts opened, of 49 | **48** | 28 ¹ |
+| Closed meshes (every edge shared by exactly two triangles) | 42 of 46 measured | 27 of 27 measured |
+| Volume within 0.1% of the reference | 46 of 46 | 18 of 27 |
+| Surface within 0.1% of the part's size of the reference, everywhere | 41 of 46 | 26 of 27 |
+| Volume within 0.1% of the exact value (18 parts with a formula) | 18 of 18 | 8 of 14 |
+| Triangles per part, median ² | **3,820** | 9,042 |
+| Time per part, fresh process, median ² | 0.56 s | 0.55 s |
+| Peak memory, median ² | 44 MB | 59 MB |
+
+¹ With the route's own settings (sewing faces, then rebuilding solids) gmsh loses the solids of parts with spheres, cone tips and rounded corners, and then fails to mesh them: 19 of the 49 parts (18 end with "The 1D mesh seems not to be forming a closed loop", the whole sphere with "Impossible to mesh periodic surface"). Read without sewing, gmsh opens them; that is how the reference meshes are made. Of the other two, one holds triangles only and one is refused by gmsh without a message.<br>
+² On the 27 parts both engines opened.
+
+Of the 49 parts, meshport refuses 1 by name (nist_ftc_08_asme1_ap242-e1-tg: it holds triangles only, no solid); 2 parts have no reference, because gmsh could not make even the coarsest fine mesh of them, and are counted as not measured. Three controls are run first and must fail: a part scaled by 1% (volume), a mesh with one triangle taken out (closed), a part moved by 1% of its size (surface). Part for part, on the measures both engines have a figure for, meshport wins, ties, loses: volume 18, 7, 2; worst distance 20, 3, 4; triangles 22, 1, 4; time 35, 1, 13; memory 44, 2, 2.
+
+**What it reads.** AP203, AP214 and AP242 files: solids (with voids) and surface models; planes, cylinders, cones, spheres, tori, B-spline surfaces (rational too), surfaces of revolution and of extrusion; lines, circles, ellipses and B-spline curves; millimetres, inches, meters or any other unit the file names; copies of a part placed by an assembly. When a file has solids, only the solids are read (the loose surfaces next to them are construction geometry).
+
+**What it doesn't, yet.** IGES and BREP files; STEP files that hold only triangles (tessellated geometry) or faceted solids; offset surfaces, composite curves and the rarer curve kinds, each refused by name, never skipped; names, colours and layers of assembly parts. Free-form surfaces are slow: the slowest part here, a turned B-spline profile, took 77 s where gmsh took 0.5 s. On this corpus 4 meshes come out with a few edges open after welding (points that came out doubled), and 5 stand further than 0.1% of the part's size from the reference somewhere (a whole torus among them), where triangles lying nearly in a line are left unsplit; a few triangles can also come out turned over where a surface runs into a point.
+
+To run it on your own files: `python benchmarks/make_step_corpus.py CORPUS/generated` (needs gmsh), put STEP files in `CORPUS/nist/files`, then `python benchmarks/score_step.py CORPUS` (needs gmsh, scipy and psutil). The figures above are in `benchmarks/results/m5-step.json`.
+
 ## Where it came from
 
 meshport was written for [Latheport](https://github.com/puretechteam/Latheport), a drag-and-drop file converter and editor (called ConvertAll until 1.5). Latheport used to need Blender for FBX:
@@ -151,6 +189,8 @@ formats and the others got faster, by 1.8 to 5.5 times, in full app runs on this
 | Alembic (`.abc`, the Ogawa kind written since 2013) | ✓ | ✓ |
 | Blender (`.blend`, 2.8 onward) | ✓ | – |
 | Wavefront OBJ | ✓ (with its .mtl files and textures) | ✓ (with .mtl and texture files) |
+| STEP (`.step`, `.stp`: AP203, AP214, AP242) | ✓ (a preview: solids and surface models, as triangle meshes) | – |
+| STL (binary) | – | ✓ (millimetres, Z up) |
 
 What comes across in both directions:
 
@@ -244,6 +284,7 @@ Conventions are glTF's: right-handed, +Y up, 1 unit = 1 meter. UVs have v = 0 at
   - Assimp's 15 sample `.3ds` files, mostly from 3ds Max, and meshport's re-saved copies of them: same points, normals and UVs, with one exception. Autodesk's reader ignores a camera's aim when placing an object hung from it. 3ds Max doesn't: the one such file stores the object exactly where meshport puts it.
 - **3DS against Blender.** Blender's 3DS add-on reads meshport's files with the same counts and positions, and meshport reads Blender's. On the sample files, positions, UVs and materials agree. Normals differ on some, because Blender weights faces by angle and adds sharp edges of its own; meshport follows Autodesk's rule.
 - **Real-world 3DS files, on their own.** Every file saved on its first frame comes out exactly as its stored geometry, hierarchy included; one saved part way through comes out, posed on that frame, as the geometry 3ds Max stored; and normals match a literal implementation of the smoothing-group rule. To rerun on your own files: `MESHPORT_3DS_CORPUS=path/to/folder pytest tests/test_corpus_3ds.py` (add `MESHPORT_UNITY` to compare with Autodesk's reader too).
+- **STEP against gmsh (OpenCASCADE).** See [STEP (a preview)](#step-a-preview) and `benchmarks/score_step.py`: NIST's MBE PMI test cases and parts with a known volume, every check with a control that must fail. `tests/test_step.py` writes its own small STEP files (`tests/stepfile.py`) with volumes and areas known from their formulas, and a loop of cut-short and bit-flipped files that may only be refused.
 - **Against ufbx and Assimp.** See [Why meshport?](#why-meshport) and `benchmarks/compare_readers.py`.
 - **USD against Pixar's library.** `tests/test_usd_interop.py` (set `MESHPORT_PXR_PYTHON` to a Python with `usd-core`) has Pixar's library read meshport's files and run its validators, and builds the 17-file corpus above for meshport to read. With the copy of Pixar's library inside Blender, set `PXR_WORK_THREAD_LIMIT=1` too: its validators trip over their own threads otherwise. See [USD, Alembic and .blend](#usd-alembic-and-blend).
 - **USD, Alembic and .blend against Blender.** Run whenever Blender is installed: Blender reads meshport's USD and Alembic, meshport reads Blender's USD, Alembic and .blend, and both sides agree point for point. `tests/data/scene.blend` (rebuilt by `tests/data/make_blend_fixture.py`) covers every rotation mode, parenting with an inverse matrix, negative scale, a collection instance, a packed texture and two UV maps. `tests/data/modifiers.blend` (23 objects: every supported modifier and setting, a stack, a modifier that's off and one meshport skips) and `tests/data/curves.blend` (25 objects: every kind of curve, fill, text in a packed font and in Blender's own, and metaball families) are compared with Blender's GLB exports of them object by object. `tests/data/scene_283.blend` and `scene_35.blend` are the same scene saved by Blender 2.83 and 3.5, which store meshes the old way. `tests/test_blend_corpus.py` (with `MESHPORT_BLEND_CORPUS`) checks a folder of .blend files against Blender's exports of them, object by object; the three fixture scripts take `-- OUT_DIR NAME` to write their files with any Blender from 2.83 on.
@@ -273,6 +314,11 @@ Code layout:
 - `src/meshport/blend.py`: `.blend` → `Scene`.
 - `src/meshport/blendmods.py`: Blender's modifiers, applied to those meshes.
 - `src/meshport/blendcurve.py`: curve, text and metaball objects, made into meshes.
+- `src/meshport/step21.py`: STEP files as text (the instances of ISO 10303-21).
+- `src/meshport/step.py`: the solids of a STEP file → `Scene`.
+- `src/meshport/stepgeom.py`: STEP's curves and surfaces, each as its formula both ways.
+- `src/meshport/stepmesh.py`: triangles from the faces of a solid.
+- `src/meshport/stl.py`: `Scene` → STL.
 - `src/meshport/geometry.py`: transforms and triangulation.
 
 ## License

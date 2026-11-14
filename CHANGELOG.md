@@ -2,6 +2,11 @@
 
 Newest first. Each entry is dated by when it landed.
 
+## Unreleased
+
+- **Added: STEP reading (a preview).** `.step` and `.stp` files (AP203, AP214, AP242) load as triangle meshes: solids and surface models made of planes, cylinders, cones, spheres, tori, B-spline surfaces, and surfaces of revolution and extrusion, in whatever unit the file names, with the copies an assembly places. `step.read(data, detail="coarse" | "normal" | "fine")` sets how closely the triangles follow the true shape. No CAD kernel: 101 KB of Python, where gmsh is 141 MB. On 49 parts (28 NIST MBE PMI test cases, 21 with a known volume) it opens 48 (gmsh, set up as Latheport's route sets it up, opens 28), comes out closed on 42 of 46, within 0.1% of the reference volume on 46 of 46 and within 0.1% of the part's size of the reference surface on 41 of 46, with a median of 3,820 triangles a part where gmsh makes 9,042. Anything it doesn't know (offset surfaces, faceted or tessellated solids) is refused by name. Still to come: IGES and BREP, names and colours, speed on free-form surfaces.
+- **Added: STL writing.** `meshport part.step part.stl` or `save(scene, "part.stl")` writes binary STL in millimetres with Z up, as 3D printing reads it.
+
 ## 2026-11-12: meshport 0.5.0, sharp edges, faster curves and rigs, and a hardening pass
 
 - **Fixed: shading from .blend files now matches Blender's.** Sharp edges split the shading (hard-surface models used to come out smeared across them), and so do edges three faces share and neighbours wound opposite ways; files from before Blender 4.1 follow Auto Smooth and its angle. Smooth normals are weighted by each face's angle at the vertex, as Blender weights them, instead of by face area. On six test objects saved by Blender 5.1, every corner normal now matches Blender's own to 1e-5; they used to be up to 150 degrees off (6.6 on a plain smooth sphere). Custom split normals and the Smooth by Angle modifier are still left out.
