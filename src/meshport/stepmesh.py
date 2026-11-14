@@ -26,7 +26,7 @@ from .stepgeom import Quality, refine_params
 
 MAX_ROUNDS = 80
 SLACK = 1.5            # how much rounder than the outline's own steps an edge inside a face may be
-NEARBY = 0.1           # of an edge's length: a point this close to its middle is as good as on it
+FLAT_CORNER = 2.9      # radians: a triangle with a corner this wide is nearly a line
 BEND = 0.05            # the sine of the least turn that makes a point of an outline a corner
 MAX_OUTLINE = 40_000   # points around one face
 
@@ -609,11 +609,11 @@ class Mesher:
                     off = self._gap(face[w], self.uv[va[w]] * (1 - f) + self.uv[vb[w]] * f, pa[w] * (1 - f) + pb[w] * f, True)[1]
                     gap[w] = np.maximum(gap[w], 1.125 * off)
             cut = q.split(gap, length, SLACK)
-            # An edge whose middle already has a point of one of its triangles sitting on it is left alone: a
-            # split would put a second point there. (Joining that point to the corner beyond the edge
-            # instead went round in circles on faces with seams and poles.)
+            # The long side of a triangle that is nearly a line is left alone: a split would put a second
+            # point on the corner across from it, and the splitting after that never ends. (Joining that
+            # corner to the one beyond the edge instead went round in circles on faces with seams and poles.)
             vc, vd = sub[h1 // 3, (h1 % 3 + 2) % 3], sub[h2 // 3, (h2 % 3 + 2) % 3]
-            cut &= (_norm(self.xyz[vc] - mid) >= NEARBY * length) & (_norm(self.xyz[vd] - mid) >= NEARBY * length)
+            cut &= (_corner(self.xyz, vc, va, vb) <= FLAT_CORNER) & (_corner(self.xyz, vd, va, vb) <= FLAT_CORNER)
             busy = np.zeros(len(sub), bool)
             flat = np.abs(_area2(self.nuv, sub[:, 0], sub[:, 1], sub[:, 2])) <= 1e-13
             cut &= ~(flat[h1 // 3] & flat[h2 // 3])  # between two triangles without area nothing can be gained
