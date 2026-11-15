@@ -399,9 +399,9 @@ class _Stereo:
         return self.to_xyz(xy), np.abs(self.s.r - _norm(chord - self.s.o))
 
 
-def _unseamed(loops: list) -> list:
+def _unseamed(loops: list, slits: list) -> list:
     """Loops without the edges they run along and straight back (a sphere's seam): on a surface
-    laid out without a seam they bound nothing."""
+    laid out without a seam they bound nothing. The points of each such edge are put in slits."""
     out, todo = [], [list(segs) for segs in loops]
     while todo:
         segs = todo.pop()
@@ -409,6 +409,7 @@ def _unseamed(loops: list) -> list:
             for j in range(i + 1, len(segs)):
                 a, b = segs[i][0], segs[j][0]
                 if len(a) == len(b) and a[0] == b[-1] and a[-1] == b[0] and (a == b[::-1]).all():
+                    slits.append(segs[i][1])
                     todo += [part for part in (segs[i + 1:j], segs[j + 1:] + segs[:i]) if part]
                     break
             else:
@@ -535,9 +536,16 @@ class Mesher:
 
     def _sphere(self, s, flip: bool, same: bool, loops: list) -> None:
         """A face of a sphere: its loops need no laying out along the sphere's own parameters, only a
-        point of the sphere that the face leaves free to look at it from."""
-        rings = []
-        for segs in _unseamed(loops):
+        point of the sphere that the face leaves free to look at it from.
+
+        A loop on a sphere has the sphere on both its sides, and which side is the face is told by
+        the way the loop runs and the way the face looks. An edge the loop runs along and straight
+        back says it too: the face is on both sides of such an edge, so the edge lies in the face.
+        Where the two disagree (a file that turns a face over and walks its loop the other way to
+        match, which gives the other side) the edges are believed: they are geometry, the other is
+        two flags. The loop keeps the direction it has, which is the one its neighbours need."""
+        rings, slits = [], []
+        for segs in _unseamed(loops, slits):
             segs = [(g, x) for g, x in segs if len(g) > 2 or g[0] != g[-1]]
             if segs:
                 rings.append((np.concatenate([g[:-1] for g, _ in segs]), np.concatenate([x[:-1] for _, x in segs])))
@@ -557,15 +565,33 @@ class Mesher:
             mean = (x - s.o).mean(0)
             if np.linalg.norm(mean) > 1e-6 * s.r:
                 tries += [mean / np.linalg.norm(mean), -mean / np.linalg.norm(mean)]
-        best = None
-        for q in tries:  # free of the face: seen from there the loop around all the others runs the right way
-            room = float((1.0 - unit @ q).min())
-            if room < 1e-4 or (best is not None and room <= best[0]):
-                continue
-            chart = _Stereo(s, q)
-            areas = [_area(chart.points(x)) for _, x in rings]
-            if (areas[int(np.argmax(np.abs(areas)))] > 0) == same:
-                best = (room, chart, areas)
+
+        def seen(same):  # from a point free of the face: from there the loop around all the others runs the right way
+            best = None
+            for q in tries:
+                room = float((1.0 - unit @ q).min())
+                if room < 1e-4 or (best is not None and room <= best[0]):
+                    continue
+                chart = _Stereo(s, q)
+                areas = [_area(chart.points(x)) for _, x in rings]
+                if (areas[int(np.argmax(np.abs(areas)))] > 0) == same:
+                    best = (room, chart, areas)
+            return best
+
+        def holds(best, points):  # how many of the points lie in the face as laid out
+            _, chart, areas = best
+            order = np.argsort(-np.abs(areas))
+            outlines = [chart.points(rings[k][1]) for k in order]
+            return sum(_inside(p, outlines[0]) and not any(_inside(p, hole) for hole in outlines[1:]) for p in chart.points(points))
+
+        best = seen(same)
+        middles = [(x[:-1] + x[1:]) / 2 - s.o for x in slits if len(x) > 1]
+        if best is not None and middles:
+            inner = np.concatenate(middles)
+            inner = s.o + s.r * inner / np.maximum(_norm(inner), 1e-300)[:, None]
+            other = seen(not same)
+            if other is not None and holds(best, inner) == 0 and holds(other, inner) == len(inner):
+                best, flip = other, not flip
         if best is None:
             raise MeshportError(f"A face of this {self.kind} file covers its sphere in a way meshport can't lay out")
         _, chart, areas = best

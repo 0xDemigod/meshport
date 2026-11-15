@@ -12,6 +12,7 @@ import numpy as np
 import pytest
 from stepfile import (
     StepWriter,
+    ball_less_cap,
     bicone,
     box,
     bump,
@@ -714,3 +715,25 @@ def test_a_torn_surface_is_still_refused(monkeypatch):
     assert area(whole) == pytest.approx(1e-6, rel=1e-9)
     monkeypatch.setattr(stepmesh, "NO_LENGTH", 0.0)
     assert len(triangles(step.read(torn))) > 5000
+
+
+def test_a_sphere_face_said_to_lie_on_the_wrong_side_of_its_loop():
+    """A loop on a sphere has sphere on both sides. A file that says the face looks the other way
+    and leaves its loop as it was says the other side of the loop; but the loop also runs down the
+    seam and straight back, and an edge walked both ways has the face on both its sides, so the
+    seam says where the face is. The seam is believed."""
+    r, latitude = 7.0, 0.5
+    h = r * (1 - math.sin(latitude))
+    cap = math.pi * h * h * (3 * r - h) / 3
+    exact = (4 / 3 * math.pi * r ** 3 - cap) * 1e-9
+    for record in ("right", "turned"):
+        scene = step.read(solid(ball_less_cap, r, latitude, record))
+        assert welded_open_edges(scene) == 0
+        assert volume(triangles(scene)) == pytest.approx(exact, rel=1e-3), record
+    # controls, where the flags are believed: the cap itself, whose loop is the circle alone; the same face
+    # looking in with its loop walked the other way too (its seam lies in it: the sphere's share of the
+    # volume changes sign, the disc's stays); and a ball cut a hundredth of a radian higher is told apart
+    assert volume(triangles(step.read(solid(ball_less_cap, r, latitude, "cap")))) == pytest.approx(cap * 1e-9, rel=1e-3)
+    disc = math.pi * (r * math.cos(latitude)) ** 2 * r * math.sin(latitude) / 3 * 1e-9
+    assert volume(triangles(step.read(solid(ball_less_cap, r, latitude, "inside out")))) == pytest.approx(2 * disc - exact, rel=1e-3)
+    assert volume(triangles(step.read(solid(ball_less_cap, r, latitude + 0.01, "turned")))) != pytest.approx(exact, rel=1e-3)

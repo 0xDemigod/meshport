@@ -321,6 +321,33 @@ def bump(w: StepWriter, height: float, lift: float = 0.0, shift: float = 0.0) ->
     return w.sheet([w.face(surface, [ring])])
 
 
+def ball_less_cap(w: StepWriter, r: float, latitude: float, record: str = "right") -> str:
+    """A ball with a cap cut off by a plane at a latitude. The sphere's face runs round the cut
+    circle, down the seam to the south pole and straight back up, as CAD kernels write it.
+
+    record: "right"; "turned": the face is said to look the other way than its sphere while its
+    loop runs as before, which puts the face on the other side of the loop (the cap) though its
+    seam lies below; "inside out": said to look the other way and its loop walked the other way
+    too, the same part of the sphere looking in; "cap": the cap that was cut off, its face's loop
+    the circle alone."""
+    z, rim = r * math.sin(latitude), r * math.cos(latitude)
+    corner, south = w.vertex((rim, 0, z)), w.vertex((0, 0, -r))
+    around = w.circle(corner, corner, w.placement((0, 0, z)), rim)
+    seam = w.circle(south, corner, w.placement((0, 0, 0), (0, -1, 0), (1, 0, 0)), r)
+    surface = w.add(f"SPHERICAL_SURFACE('',{w.placement()},{num(r)})")
+    if record == "cap":
+        round_ = w.face(surface, [[(around, True)]])
+        flat = w.face(w.add(f"PLANE('',{w.placement((0, 0, z), (0, 0, -1))})"), [[(around, False)]])
+        return w.solid([round_, flat])
+    if record == "turned":
+        round_ = w.face(surface, [[(around, False), (seam, False), (seam, True)]], same=False)
+    elif record == "inside out":
+        round_ = w.face(surface, [[(seam, False), (seam, True), (around, True)]], same=False)
+    else:
+        round_ = w.face(surface, [[(around, False), (seam, False), (seam, True)]])
+    return w.solid([round_, w.face(w.add(f"PLANE('',{w.placement((0, 0, z))})"), [[(around, True)]])])
+
+
 def torn_sheet(w: StepWriter, step: float) -> str:
     """A unit square sheet whose surface is torn: it steps up along the line x = 0.5 (a B-spline
     surface of degree 1 whose middle knot counts twice, so its two halves need not meet), under an

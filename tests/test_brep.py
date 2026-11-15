@@ -13,6 +13,7 @@ import numpy as np
 import pytest
 from brepfile import (
     BrepWriter,
+    ball_part,
     box,
     bump,
     circle_ring,
@@ -120,6 +121,25 @@ def test_a_spline_turned_into_a_vase(detail, close):
     assert within(tri, exact, close), (open_edges(tri), volume(tri) * 1e9, exact)
     r0, r1, h = VASE[0][0], VASE[-1][0], VASE[-1][1]
     assert not within(tri, math.pi * h * (r0 * r0 + r0 * r1 + r1 * r1) / 3, close)  # the control: straight from rim to rim
+
+
+@pytest.mark.parametrize("part", ["below", "above"])
+def test_a_sphere_face_listed_on_the_wrong_side_of_its_loop(part):
+    """What gmsh writes after misreading such a face from a STEP file: the face turned over in its
+    shell and its wire walked the other way to match, which is the sphere's other part, facing in.
+    The wire still runs along the seam to the pole and back, and that lies in the face."""
+    r, latitude = 7.0, 0.5
+    h = r * (1 - math.sin(latitude))
+    cap = math.pi * h * h * (3 * r - h) / 3
+    exact = cap if part == "above" else 4 / 3 * math.pi * r ** 3 - cap
+    for record in ("right", "turned"):
+        tri = triangles(brep.read(solid(ball_part, r, latitude, part, record)))
+        assert within(tri, exact, 1e-3), (record, open_edges(tri), volume(tri) * 1e9, exact)
+    # controls: a void (the whole shell turned over, the sphere's face rightly listed as turned) stays a void,
+    # and the other part of the ball is told apart
+    void = triangles(brep.read(solid(ball_part, r, latitude, part, inside_out=True)))
+    assert open_edges(void) == 0 and volume(void) == pytest.approx(-exact * 1e-9, rel=1e-3)
+    assert not within(tri, 4 / 3 * math.pi * r ** 3 - exact, 1e-3)
 
 
 def test_the_test_solids_are_what_their_formulas_say():

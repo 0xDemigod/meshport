@@ -268,6 +268,42 @@ def sphere(w: BrepWriter, r) -> int:
     return w.solid(w.face(surface, w.wire((low, "+"), (seam, "+"), (top, "-"), (seam, "-"))))
 
 
+def ball_part(w: BrepWriter, r, latitude, part: str = "below", record: str = "right", inside_out: bool = False) -> int:
+    """A ball cut by a plane at a latitude: the part below it (the ball less a cap) or the part above
+    (the cap), closed by a disc. The sphere's face runs round its cut circle, along the seam to its
+    pole and back, and round the pole (an edge that is one point), as OpenCASCADE writes it.
+
+    record: "right", or "turned": the face listed as turned over in its shell and every edge of its
+    wire walked the other way to match, which keeps the loop as its neighbour needs it and puts the
+    face on the other side of it (what a program wrote that had misread the face). inside_out: the
+    whole shell turned over in its solid, a void: the sphere's face is rightly listed as turned."""
+    axis, x, half = (0, 0, 1), (1, 0, 0), math.pi / 2
+    surface = w.surface(f"4 {num((0, 0, 0), axis, x, (0, 1, 0), r)}")
+    z, rim = r * math.sin(latitude), r * math.cos(latitude)
+    flat = w.surface(plane((0, 0, z), axis, x))
+    corner = w.vertex((rim, 0, z))
+    pole = w.vertex((0, 0, -r if part == "below" else r))
+    around = w.edge(w.curve(circle((0, 0, z), axis, x, rim)), 0, TWO_PI, corner, corner,
+                    [w.on_surface(w.curve2(f"1 {num(0, latitude, 1, 0)} "), surface, 0, TWO_PI),
+                     w.on_surface(w.curve2(f"2 {num(0, 0, 1, 0, 0, 1, rim)}"), flat, 0, TWO_PI)])
+    meridian = w.curve(circle((0, 0, 0), (0, -1, 0), (1, 0, 0), r))  # (its parameter is the latitude)
+    if part == "below":
+        seam = w.edge(meridian, -half, latitude, pole, corner, [_seam(w, surface, -half, latitude)])
+        point = w.edge(0, 0, 0, pole, pole, [w.on_surface(w.curve2(f"1 {num(0, -half, 1, 0)} "), surface, 0, TWO_PI)], degenerated=True)
+        uses = [(point, "+"), (seam, "+"), (around, "-"), (seam, "-")]
+    else:
+        seam = w.edge(meridian, latitude, half, corner, pole, [_seam(w, surface, latitude, half)])
+        point = w.edge(0, 0, 0, pole, pole, [w.on_surface(w.curve2(f"1 {num(0, half, 1, 0)} "), surface, 0, TWO_PI)], degenerated=True)
+        uses = [(around, "+"), (seam, "+"), (point, "-"), (seam, "-")]
+    if record == "turned":
+        round_ = (w.face(surface, w.wire(*[(edge, "-" if way == "+" else "+") for edge, way in reversed(uses)])), "-")
+    else:
+        round_ = w.face(surface, w.wire(*uses))
+    disc = w.face(flat, w.wire((around, "+")))  # (the plane looks up: out of the part below, into the part above)
+    shell = w.group("Sh", round_, disc if part == "below" else (disc, "-"))
+    return w.group("So", (shell, "-") if inside_out else shell)
+
+
 _ROUND = [(1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1), (0, -1), (1, -1)]  # a circle's poles: on it, then a corner
 _ROUND_WEIGHTS = [1.0, math.sqrt(0.5)] * 4
 
