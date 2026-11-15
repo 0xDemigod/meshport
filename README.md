@@ -129,7 +129,7 @@ At "normal" detail:
 
 | | **meshport** | gmsh 4.15.2, as Latheport 1.5.1 runs it | gmsh, with the second try |
 |---|---|---|---|
-| Size | **124 KB** of Python | 141 MB | |
+| Size | **133 KB** of Python | 141 MB | |
 | Parts opened, of 49 | **49** | 28 | 47 |
 | Closed meshes (every edge shared by exactly two triangles) | **49 of 49** | 28 of 28 | 47 of 47 |
 | Volume within 0.1% of the reference | **47 of 47** | 18 of 28 | 35 of 47 |
@@ -137,7 +137,7 @@ At "normal" detail:
 | Volume within 0.1% of the exact value (18 parts with a formula) | **18 of 18** | 8 of 14 | 10 of 18 |
 | Triangles per part, median ¹ | **7,024** | | 77,784 |
 | Time per part, fresh process, median ¹ | **0.46 s** | | 2.65 s |
-| Peak memory, median ¹ | **47 MB** | | 77 MB |
+| Peak memory, median ¹ | **44 MB** | | 77 MB |
 
 ¹ On the 47 parts both opened.
 
@@ -145,23 +145,23 @@ At all three levels (closed, volume and surface as in the table above; the time 
 
 | Detail | meshport: closed | volume | surface | time | gmsh as 1.5.1: opened | with the second try: opened | closed | volume | surface | time |
 |---|---|---|---|---|---|---|---|---|---|---|
-| coarse | 49 of 49 | 32 of 47 | 46 of 46 | 0.40 s | 28 | 47 | 47 of 47 | 16 of 47 | 10 of 46 | 1.39 s |
+| coarse | 49 of 49 | 32 of 47 | 46 of 46 | 0.41 s | 28 | 47 | 47 of 47 | 16 of 47 | 10 of 46 | 1.39 s |
 | normal | 49 of 49 | 47 of 47 | 46 of 46 | 0.46 s | 28 | 47 | 47 of 47 | 35 of 47 | 45 of 46 | 2.65 s |
-| fine | 49 of 49 | 47 of 47 | 46 of 46 | 0.65 s | 26 | 44 | 44 of 44 | 44 of 44 | 44 of 44 | 7.77 s |
+| fine | 49 of 49 | 47 of 47 | 46 of 46 | 0.62 s | 26 | 44 | 44 of 44 | 44 of 44 | 44 of 44 | 7.77 s |
 
 Coarse is for speed and small files, and nobody holds the 0.1% volume mark there: meshport is over it on 15 parts (0.21% off at worst), gmsh on 31 (3.36% off at worst). On every one of those 15 parts meshport's volume is at least as close as gmsh's on the same part.
 
-At no level does any part take meshport twice as long as gmsh, and on no part does it use more memory. The closest it comes on time: spline_vase at normal (0.50 s against 0.49 s) and torus at fine (0.88 s against 1.12 s). At fine gmsh does not finish 3 of the parts it can open within the 300 s a conversion is given.
+At no level does any part take meshport twice as long as gmsh, and on no part does it use more memory. The closest it comes on time: spline_vase at normal (0.51 s against 0.50 s) and torus at fine (0.86 s against 1.14 s). At fine gmsh does not finish 3 of the parts it can open within the 300 s a conversion is given.
 
 Three controls are run first and must fail: a part scaled by 1% (volume), a mesh with one triangle taken out (closed), a part moved by 1% of its size (surface). Two parts have no volume to check against (the file that holds triangles only, and nist_stc_07, which gmsh cannot read) and three no reference surface (those two and nist_ftc_07_asme1_rd, which gmsh could not mesh finely enough): they count as not measured.
 
-**A second set, kept aside.** When the reader was finished, 30 more parts were made from a seeded random recipe (blocks with holes, bosses and rounded edges; turned profiles; heaps of spheres, cylinders, cones, tori and boxes joined and cut; blocks cut by a free-form patch; extruded and turned spline profiles; in millimetres, inches and metres) and scored once, with nothing changed afterwards. meshport opened 27 of the 30 and refused the other 3 by name: they use a hyperbola, the edge a plane cuts from a cone (gmsh opened all 30 with the second try, 26 without). Of the 27: closed, 27 of 27 at normal and 27 of 27 at fine, 26 of 27 at coarse (one heap of primitives came out with 3 open edges); volume within 0.1%, 27 of 27 at normal and 27 of 27 at fine (gmsh: 17 of 30 and 28 of 30), at coarse 7 of 27, each of the other 20 closer than gmsh's; surface within 0.1% on all 27 at every level; none took twice as long as gmsh (median 0.36 s against 0.61 s at normal); 1 used more memory than gmsh at normal and 3 at fine. The coarse setting was tightened after this set was scored (because of nine parts of the first set, not of this one) and this set was not scored again, so its coarse figures are those of the looser setting.
+**Two sets kept aside.** The reader was worked on against the 49 parts above, so twice a set of 30 more parts was made from a seeded random recipe and scored once, with nothing changed afterwards on its account. The first (blocks with holes, bosses and rounded edges; turned profiles; heaps of spheres, cylinders, cones, tori and boxes joined and cut; blocks cut by a free-form patch; spline profiles; in millimetres, inches and metres) found a gap: meshport opened 27 of the 30 and refused 3 by name, the ones with a hyperbola, the edge a plane cuts from a cone. Hyperbolas and parabolas were then added, that set became a development set like any other (meshport now opens all 30 of it, closed and within both marks at normal and fine), and the recipe was widened with cones cut by planes along their axis, along their side and across. The second set, from the widened recipe and another seed, was scored with the reader frozen: meshport opened all 30 (gmsh 24, and 30 with the second try); closed, 30 of 30, 30 of 30 and 30 of 30 at coarse, normal and fine (gmsh: 29 of 30, 29 of 30, 30 of 30); surface within 0.1% on all 30 at every level; volume within 0.1% on 29 of 30 at normal and 30 of 30 at fine (gmsh: 20 of 30 and 29 of 30). The one part over the mark at normal, a heap of primitives, is 0.104% off where gmsh is 0.49% off; at coarse 6 parts are over it, each closer than gmsh's. No part took twice as long as gmsh (median 0.27 s against 0.54 s at normal) or more memory. Two controls guard the reference itself and are counted apart: a part whose file gmsh's kernel reads back with another volume than the model it was written from (the kernel does not always read its own files as it wrote them) is held to the model's volume and its surface goes unmeasured, and a part whose volume the kernel's own fine mesh misses is not tested for volume; neither came up in these two sets.
 
 **What it reads.** AP203, AP214 and AP242 files: solids (with voids) and surface models; faceted solids; shapes a file holds as triangles (AP242's tessellated solids and shells); planes, cylinders, cones, spheres, tori, B-spline surfaces (rational too), surfaces of revolution and of extrusion, offset surfaces; lines, circles, ellipses, hyperbolas, parabolas, B-spline curves and composite curves; millimetres, inches, meters or any other unit the file names; copies of a part placed by an assembly. When a file has solids, only the solids are read (the loose surfaces next to them are construction geometry).
 
-**What it doesn't, yet.** IGES and BREP files; names, colours and layers of assembly parts; a hyperbola or parabola turned about an axis into a surface, offset curves, polylines and solids given as recipes (CSG), each refused by name, never skipped.
+**What it doesn't, yet.** IGES and BREP files; names, colours and layers of assembly parts; a hyperbola or parabola turned about an axis into a surface, offset curves, polylines and solids given as recipes (CSG), each refused by name, never skipped; a face that is cut open along its surface's seam and still runs on past it (a hole on the seam of a torus, written the other way round: one development part, which gmsh's kernel reads back 39% off in volume) is refused as well.
 
-To run it on your own files: `python benchmarks/make_step_corpus.py CORPUS/generated` (needs gmsh), put STEP files in `CORPUS/nist/files`, then `python benchmarks/score_step2.py CORPUS` (needs gmsh, scipy and psutil). The kept-aside set is `python benchmarks/make_step_holdout.py HELDOUT`, then `python benchmarks/score_step2.py HELDOUT --out heldout.json`. The figures above are in `benchmarks/results/m5-step-round2.json` and `m5-step-heldout.json`; `m5-step.json` holds the first round, before the mesher was rewritten.
+To run it on your own files: `python benchmarks/make_step_corpus.py CORPUS/generated` (needs gmsh), put STEP files in `CORPUS/nist/files`, then `python benchmarks/score_step2.py CORPUS` (needs gmsh, scipy and psutil). A kept-aside set is `python benchmarks/make_step_holdout.py HELDOUT --seed N`, then `python benchmarks/score_step2.py HELDOUT --out heldout.json`. The figures above are in `benchmarks/results/m5-step-round3.json` (the 49 parts), `m5-step-heldout.json` and `m5-step-heldout2.json` (the two sets as first scored) and `m5-step-heldout-dev.json` (the first set scored again, as a development set); `m5-step-round2.json` and `m5-step.json` hold the earlier rounds.
 
 ## Where it came from
 
