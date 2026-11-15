@@ -237,6 +237,7 @@ def main() -> int:
     ap.add_argument("--format", default="step", choices=("step", "brep"), help="which reader is scored")
     ap.add_argument("--sets", default="generated,nist", help="with --format brep: the folders of CORPUS/brep to score")
     ap.add_argument("--out", type=Path, default=None)
+    ap.add_argument("--note", default="", help="words kept in the results file: when and how this run was made")
     args = ap.parse_args()
     corpus = args.corpus.resolve()
     details, running = args.details.split(","), args.engines.split(",")
@@ -295,6 +296,7 @@ def main() -> int:
                 saved = json.loads(kept[engine].read_text(encoding="utf-8")) if kept[engine].exists() else {}
                 if saved.get("signature") == signature or (engine not in running and saved):
                     got[engine] = saved["row"]
+            carried = sorted(got)  # (rows kept from an earlier run: not converted or timed in this one)
             todo = [e for e in ("ours", "gmsh") if e in running and e not in got]
             made = {e: [] for e in todo}
             for turn in range(runs):
@@ -329,8 +331,11 @@ def main() -> int:
                 kept[engine].write_text(json.dumps({"signature": signature, "row": e}), encoding="utf-8")
             if "gmsh" in got and "gmsh2" not in got and got["gmsh"]["opened"]:
                 got["gmsh2"] = got["gmsh"]  # the first way worked: the second is the same run
+                if "gmsh" in carried:
+                    carried.append("gmsh2")
             blank = {"opened": False, "reason": "not run", "seconds": None, "peak_mb": None, **dict.fromkeys(CHECKS, "not tested")}
             cell = {engine: got.get(engine, blank) for engine in ("ours", "gmsh", "gmsh2")}
+            cell["carried_over"] = carried
             for other in ("gmsh", "gmsh2"):
                 cell[f"versus_{other}"] = {m: verdict(cell["ours"].get(m), cell[other].get(m), band) for m, band in MEASURES}
             row["details"][detail] = cell
@@ -384,8 +389,11 @@ def main() -> int:
     except (ImportError, OSError) as e:
         sizes["gmsh_bytes"], sizes["gmsh_note"] = None, str(e)
     unsound = {r["part"]: r["reference"]["unsound"] for r in rows if r["reference"].get("unsound")}
+    carried_over = {d: {e: sum(e in r["details"][d]["carried_over"] for r in rows) for e in ("ours", "gmsh", "gmsh2")} for d in details}
     result = {"format": args.format, "details": details, "runs": {d: args.runs if d == "normal" else args.runs_other for d in details},
-              "unsound_references": unsound,
+              "note": args.note,
+              # how many parts' rows of each engine were kept from an earlier run (each part's own list is in its cells)
+              "carried_over": carried_over, "unsound_references": unsound,
               "marks": {"volume_percent": VOLUME_MARK, "distance_percent_of_diagonal": DISTANCE_MARK, "seconds_allowed": args.timeout,
                         "reference_levels": [list(level) for level in REFERENCE]},
               "controls": control_rows, "totals": totals, "sizes": sizes, "parts": rows}
