@@ -1,6 +1,6 @@
 """Make a held-out set of STEP parts from a seeded random recipe, for score_step2.py.
 
-    python benchmarks/make_step_holdout.py OUT_DIR [--count 30] [--seed 20261114]
+    python benchmarks/make_step_holdout.py OUT_DIR [--count 30] [--seed 20261114] [--numbering own]
 
 The parts are not the ones the reader was fixed on: blocks with holes, bosses and rounded edges,
 turned profiles, heaps of primitives joined and cut, blocks cut by a free-form patch, closed spline
@@ -11,6 +11,14 @@ kernel (pip install gmsh), which also gives each part's volume and area (OUT_DIR
 millimetres). A recipe the kernel can't build is drawn again from the next number; the same seed
 makes the same set as long as the recipes stay as they are (they were widened between sets, so an
 earlier set is not made again by this file: its own commit made it).
+
+Each part is drawn from a number of its own, made of the set's seed and the part's place in the
+set (seed * 100,000 + place), so two sets from different seeds never draw the same number and
+share no part. The first sets numbered their parts seed, seed + 1, seed + 2, ...: a set from a
+seed one higher walked the same numbers and repeated 20 of 30 parts. --numbering consecutive
+numbers them that way again, to make such a set as it was; the seed of a set numbered the new way
+is 1,000 or more, so its numbers start above every number those sets used. A set goes in a folder
+of its own: a folder that already holds a set is not written into.
 """
 
 from __future__ import annotations
@@ -189,6 +197,19 @@ def cut_cone(r: random.Random) -> None:
 RECIPES = (block, block, turned, heap, heap, patch_block, spline_part, spline_part, cut_cone, cut_cone)
 
 
+PLACES = 100_000  # more places than any set has tries: a part's number names its set's seed and its place
+LEAST_SEED = 1_000  # (times PLACES: above 20,261,270, the highest number a consecutively numbered set drew a part from)
+
+
+def part_seed(seed: int, place: int, numbering: str = "own") -> int:
+    """The number a set's part at this place (from 0) is drawn from."""
+    if numbering == "consecutive":
+        return seed + place
+    if not 0 <= place < PLACES:
+        raise ValueError(f"a set has no place {place}")
+    return seed * PLACES + place
+
+
 def build(seed: int, path: Path) -> dict | None:
     """One part from one number, or None when the kernel can't build that recipe."""
     r = random.Random(seed)
@@ -229,14 +250,25 @@ def main() -> int:
     ap.add_argument("out", type=Path)
     ap.add_argument("--count", type=int, default=30)
     ap.add_argument("--seed", type=int, default=20261114)
+    ap.add_argument("--numbering", default="own", choices=("own", "consecutive"),
+                    help="how parts are numbered: own (seed * 100,000 + place: no two sets share a part) or "
+                         "consecutive (seed + place, as the first sets were made)")
     args = ap.parse_args()
+    if not 1 <= args.count <= PLACES // 20 or args.seed < (LEAST_SEED if args.numbering == "own" else 0):
+        ap.error(f"a set has 1 to {PLACES // 20:,} parts and a seed of {LEAST_SEED:,} or more (0 or more with --numbering consecutive)")
+    held = [p.name for p in (args.out / "truth.json", *args.out.glob("held_*.step"), args.out / "ref2") if p.exists()]
+    if held:
+        print(f"{args.out} already holds a set ({', '.join(held[:3])}{', ...' if len(held) > 3 else ''}): a set goes in a folder "
+              "of its own, so that its parts and their references are never taken for another set's", file=sys.stderr)
+        return 2
     args.out.mkdir(parents=True, exist_ok=True)
-    truth, seed = {}, args.seed
-    while len(truth) < args.count and seed < args.seed + 20 * args.count:
+    truth, place = {}, 0
+    while len(truth) < args.count and place < 20 * args.count:
         name = f"held_{len(truth) + 1:02d}"
-        made = build(seed, args.out / f"{name}.step")
-        seed += 1
+        made = build(part_seed(args.seed, place, args.numbering), args.out / f"{name}.step")
+        place += 1
         if made is not None:
+            made.update(set_seed=args.seed, place=place - 1, numbering=args.numbering)
             truth[name] = made
             print(f"{name} {made['recipe']:12s} {made['unit']:5s} faces {made['faces']:4d} seed {made['seed']}")
     (args.out / "truth.json").write_text(json.dumps(truth, indent=1), encoding="utf-8")

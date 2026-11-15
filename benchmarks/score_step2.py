@@ -20,6 +20,11 @@ The reference of a part is the kernel's own volume and area (gmsh read without s
 gmsh mesh for the distance between surfaces. What each engine made of a part is kept between runs
 (ours: for as long as its code stays the same), so a change is re-scored in minutes. Needs gmsh,
 scipy and psutil. Results go to benchmarks/results/m5-step-round2.json, paths relative to CORPUS.
+
+A reference is kept with the name and the fingerprint of the file it was made from, and each BREP
+set's references go in a folder of their own (CORPUS/brep/ref/SET). A kept reference that was made
+from another file than the part it is asked for stops the run: two sets' references in one folder
+(their parts have the same names) would hold every part against another part's figures.
 """
 
 from __future__ import annotations
@@ -164,7 +169,8 @@ def measure(tri, ref: dict | None, exact: dict | None) -> dict:
     out.update(volume=volume, area=area, volume_check="not tested", distance_check="not tested", exact_check="not tested")
     if ref and ref.get("volume"):
         out["volume_off"] = abs(volume - ref["volume"]) / ref["volume"] * 100
-        out["area_off"] = abs(area - ref["area"]) / ref["area"] * 100
+        if ref.get("area"):
+            out["area_off"] = abs(area - ref["area"]) / ref["area"] * 100
         out["volume_check"] = "pass" if out["volume_off"] <= VOLUME_MARK else "fail"
     if exact and exact["truth"] == "formula":
         out["volume_off_exact"] = abs(volume - exact["volume_mm3"]) / exact["volume_mm3"] * 100
@@ -184,17 +190,26 @@ def reference(corpus: Path, name: str, src: Path, folder: Path | None = None) ->
     from score_step import Surface, diagonal, load_stl, sample, volume_area
     folder = folder or corpus / "ref2"
     stl, note = folder / f"{name}.stl", folder / f"{name}.json"
+    made_from = {"source": src.relative_to(corpus).as_posix(), "source_sha256": hashlib.sha256(src.read_bytes()).hexdigest()}
     if not note.exists():
         for level in range(len(REFERENCE)):
             info = convert("ref", src, stl, str(level), 900)
             info["level"] = list(REFERENCE[level])
             if info.get("exit_code") == 0:
                 break
+        info.update(made_from)
         note.parent.mkdir(parents=True, exist_ok=True)
         note.write_text(json.dumps(info), encoding="utf-8")
     info = json.loads(note.read_text(encoding="utf-8"))
+    if info.get("source_sha256") and info["source_sha256"] != made_from["source_sha256"]:
+        raise SystemExit(f"{note.relative_to(corpus).as_posix()} was made from another file than {made_from['source']} as it is now "
+                         f"(from {info.get('source')}, fingerprint {info['source_sha256'][:12]}, not {made_from['source_sha256'][:12]}): "
+                         "the references of two sets have come into one folder, or the part was made again. Remove the "
+                         "references that are not this set's (they are made anew); nothing was scored")
+    # (a reference from before they were named can't be checked: it is used, and listed in the results as unnamed)
     out = {"kernel_volume": info.get("kernel_volume") or None, "kernel_area": info.get("kernel_area") or None,
-           "solids": info.get("solids"), "faces": info.get("faces"), "level": info.get("level"), "surface": None}
+           "solids": info.get("solids"), "faces": info.get("faces"), "level": info.get("level"), "surface": None,
+           "source": info.get("source") if info.get("source_sha256") else None}
     old = corpus / "ref" / f"{name}.stl"  # round 1's finer mesh, where round 2's could not be made
     if info.get("exit_code") != 0 and folder == corpus / "ref2" and old.exists() and (corpus / "ref" / f"{name}.json").exists() \
             and json.loads((corpus / "ref" / f"{name}.json").read_text(encoding="utf-8")).get("exit_code") == 0:
@@ -252,8 +267,8 @@ def main() -> int:
         for s, p in files:
             known = corpus / s / "truth.json"
             truth = json.loads(known.read_text(encoding="utf-8")) if known.exists() else {}
-            if args.only in p.stem:
-                parts.append((f"{s}/{p.stem}" if clash else p.stem, p, truth.get(p.stem)))
+            if args.only in p.stem:  # (each set's references in a folder of its own, whether or not it is scored alone)
+                parts.append((f"{s}/{p.stem}" if clash else p.stem, p, truth.get(p.stem), ref_in / s))
     else:
         new_code, made_in, ref_in = NEW_CODE, corpus / "out", corpus / "ref2"
         args.label, args.out = args.label or "round2", args.out or HERE / "results" / "m5-step-round2.json"
@@ -261,20 +276,21 @@ def main() -> int:
         truth = json.loads(truth_file.read_text(encoding="utf-8")) if truth_file.exists() else {}
         files = sorted((corpus / "generated").glob("*.step")) + sorted((corpus / "nist" / "files").glob("*.stp")) + sorted(corpus.glob("*.step"))
         # the "AP203 with PMI" files are the geometry-only ones again with drawings added: left out
-        parts = [(p.stem, p, truth.get(p.stem)) for p in files if not p.stem.endswith("_ap203") and args.only in p.stem]
+        parts = [(p.stem, p, truth.get(p.stem), ref_in) for p in files if not p.stem.endswith("_ap203") and args.only in p.stem]
     code = hashlib.sha256(b"".join((SRC / "meshport" / f).read_bytes() for f in new_code)).hexdigest()
     rows, control_rows = [], None
-    for name, src, exact in parts:
-        ref = reference(corpus, name, src, ref_in)
+    for name, src, exact, kept_in in parts:
+        ref = reference(corpus, src.stem, src, kept_in)
         # Is the reference sound? Two controls on it, each counted apart when it fails:
         # - A part made from a recipe comes with the volume of the model its file was written from. Where
         #   the kernel reads another volume back from the file (it does not always read its own files as it
         #   wrote them), its figures and its fine mesh are no reference: the model's volume is the one to
-        #   meet, and the surface goes unmeasured.
+        #   meet, and the surface goes unmeasured. (The model's volume is the kernel's own, "kernel", or,
+        #   where the kernel has its own model wrong, one counted without it, "grid": truth.json says how.)
         # - Where the kernel's own fine mesh misses the volume mark against the kernel's own volume (free-form
         #   parts, whose volume the kernel only estimates), no mesh can be judged by that volume: not tested.
-        if exact and exact.get("truth") == "kernel" and ref.get("kernel_volume")                 and abs(ref["kernel_volume"] - exact["volume_mm3"]) / exact["volume_mm3"] * 100 > MODEL_MARK:
-            ref = {**ref, "volume": exact["volume_mm3"], "area": exact["area_mm2"], "surface": None,
+        if exact and exact.get("truth") in ("kernel", "grid") and ref.get("kernel_volume")                 and abs(ref["kernel_volume"] - exact["volume_mm3"]) / exact["volume_mm3"] * 100 > MODEL_MARK:
+            ref = {**ref, "volume": exact["volume_mm3"], "area": exact.get("area_mm2"), "surface": None,
                    "unsound": "the kernel reads %.1f%% another volume back than the model's" % (
                        abs(ref["kernel_volume"] - exact["volume_mm3"]) / exact["volume_mm3"] * 100)}
         elif ref.get("kernel_volume") and ref.get("mesh_volume")                 and abs(ref["mesh_volume"] - ref["kernel_volume"]) / ref["kernel_volume"] * 100 > VOLUME_MARK:
@@ -283,10 +299,10 @@ def main() -> int:
         if ref.get("unsound"):
             print(f"     {name}: reference unsound ({ref['unsound']})", flush=True)
         row = {"part": name, "file": src.relative_to(corpus).as_posix(), "bytes": src.stat().st_size,
-               "exact": exact and {k: exact[k] for k in ("truth", "volume_mm3", "area_mm2", "unit")},
+               "exact": exact and {k: exact.get(k) for k in ("truth", "volume_mm3", "area_mm2", "unit", "source") if k in exact},
                "reference": {k: v for k, v in ref.items() if k not in ("surface", "points")}, "details": {}}
         if control_rows is None and exact and ref["surface"] is not None:
-            control_rows = controls(load_stl(ref_in / f"{name}.stl"))
+            control_rows = controls(load_stl(kept_in / f"{src.stem}.stl"))
         for detail in details:
             runs = args.runs if detail == "normal" else args.runs_other
             kept, got = {}, {}
@@ -389,11 +405,16 @@ def main() -> int:
     except (ImportError, OSError) as e:
         sizes["gmsh_bytes"], sizes["gmsh_note"] = None, str(e)
     unsound = {r["part"]: r["reference"]["unsound"] for r in rows if r["reference"].get("unsound")}
+    unnamed = sorted(r["part"] for r in rows if not r["reference"].get("source"))
+    if unnamed:
+        print(f"{len(unnamed)} references were made before references named their file: used unchecked", flush=True)
     carried_over = {d: {e: sum(e in r["details"][d]["carried_over"] for r in rows) for e in ("ours", "gmsh", "gmsh2")} for d in details}
     result = {"format": args.format, "details": details, "runs": {d: args.runs if d == "normal" else args.runs_other for d in details},
               "note": args.note,
               # how many parts' rows of each engine were kept from an earlier run (each part's own list is in its cells)
               "carried_over": carried_over, "unsound_references": unsound,
+              # references kept from before they named the file they were made from: used, but not checked against it
+              "unnamed_references": unnamed,
               "marks": {"volume_percent": VOLUME_MARK, "distance_percent_of_diagonal": DISTANCE_MARK, "seconds_allowed": args.timeout,
                         "reference_levels": [list(level) for level in REFERENCE]},
               "controls": control_rows, "totals": totals, "sizes": sizes, "parts": rows}
