@@ -178,6 +178,38 @@ scene = meshport.load("part.brep", detail="fine")   # or brep.read(data, detail=
 
 A BREP file names no unit: its lengths are taken as millimetres, as gmsh takes them.
 
+It is measured against gmsh (OpenCASCADE) reading the same `.brep` files: the parts of the STEP corpus above as gmsh wrote them back, 47 of the 49 (26 of NIST's and the 21 with a known volume; gmsh could not write the file that holds triangles only, nor nist_stc_07, which it cannot read). gmsh is run the same two ways, and each engine converts each part in a fresh Python, taking turns: three times at "normal" detail, once at "coarse" and at "fine". The reference is gmsh's kernel reading that same `.brep`: its own volume for the part, and a much finer mesh of it for the surface.
+
+At "normal" detail:
+
+| | **meshport** | gmsh 4.15.2, as Latheport 1.5.1 runs it | gmsh, with the second try |
+|---|---|---|---|
+| Size | **43 KB** of Python on top of the STEP reader's | 141 MB | |
+| Parts opened, of 47 | **44**, and 3 refused by name | 27 | 46 |
+| Closed meshes (every edge shared by exactly two triangles) | **44 of 44** | 27 of 27 | 46 of 46 |
+| Volume within 0.1% of the reference | **44 of 44** | 17 of 27 | 34 of 46 |
+| Surface within 0.1% of the part's size of the reference, everywhere | **43 of 43** | 25 of 26 | 44 of 45 |
+| Volume within 0.1% of the exact value (parts with a formula) | **18 of 18** | 8 of 14 | 10 of 18 |
+| Triangles per part, median ¹ | **7,002** | | 75,986 |
+| Time per part, fresh process, median ¹ | **0.75 s** | | 3.13 s |
+| Peak memory, median ¹ | **43 MB** | | 70 MB |
+
+¹ On the 43 parts both opened.
+
+At all three levels (the time is the median on the parts both opened):
+
+| Detail | meshport: opened | closed | volume | surface | time | gmsh as 1.5.1: opened | with the second try: opened | closed | volume | surface | time |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| coarse | 44 | 44 of 44 | 33 of 44 | 43 of 43 | 0.66 s | 28 | 47 | 47 of 47 | 14 of 47 | 10 of 46 | 1.67 s |
+| normal | 44 | 44 of 44 | 44 of 44 | 43 of 43 | 0.75 s | 27 | 46 | 46 of 46 | 34 of 46 | 44 of 45 | 3.13 s |
+| fine | 44 | 44 of 44 | 44 of 44 | 43 of 43 | 0.99 s | 26 | 44 | 44 of 44 | 44 of 44 | 44 of 44 | 6.25 s |
+
+The 3 parts meshport refuses each hold a periodic B-spline curve (a closed spline outline); gmsh opens all three. At coarse nobody holds the 0.1% volume mark: meshport is over it on 11 parts (0.21% off at worst), gmsh on 33 (3.36% off at worst), and on every one of those 11 meshport's volume is at least as close as gmsh's on the same part. At no level does any part take meshport twice as long as gmsh, and on no part does it use more memory. The closest it comes on time: spline_vase at normal (1.12 s against 0.89 s) and at coarse (0.64 s against 0.63 s), torus at fine (1.59 s against 2.00 s). gmsh does not finish 1 part at normal and 3 at fine within the 300 s a conversion is given. The same three controls are run first and must fail; one part has no reference surface (nist_ftc_07_asme1_rd, which gmsh could not mesh finely enough) and counts as not measured there.
+
+**Two sets kept aside.** The 60 parts of the two kept-aside STEP sets were written as BREP only when the reader was committed and frozen, and scored once, with nothing changed afterwards. meshport opened 48 and refused 12 by name, every one of them for a periodic B-spline curve (gmsh opened 50, and all 60 with the second try): closed spline outlines are one part in five here, so this is the gap that matters. Of the 48 it opened: closed, 48 of 48 at every level (gmsh: 59 of 60, 58 of 60 and 59 of 60 at coarse, normal and fine); surface within 0.1% on all 48 at every level; volume within 0.1% on 47 of 47 at normal and at fine (gmsh: 37 of 59 and 56 of 59), and at coarse on 36 of 47, the 11 over the mark each closer than gmsh's on the same part (0.19% at worst, where gmsh is 2.18% off). One part's reference failed its own control (the kernel's fine mesh is 57% off the kernel's volume), so its volume is not tested. No part took twice as long as gmsh (median 0.50 s against 0.79 s at normal) or more memory.
+
+To run it on your own files: `python benchmarks/make_brep_corpus.py CORPUS` (needs gmsh) writes `CORPUS/brep`, then `python benchmarks/score_step2.py CORPUS --format brep`; a kept-aside set is `--sets NAME` on both. The figures above are in `benchmarks/results/m5-brep.json` and `m5-brep-heldout.json`.
+
 **What it reads.** Versions 1, 2 and 3 of the text format: solids, and where a file has none its shells and loose faces; planes, cylinders, cones, spheres, tori, Bezier and B-spline surfaces (rational too), surfaces of revolution and of extrusion, surfaces cut to a rectangle of their parameters and offset surfaces; lines, circles, ellipses, parabolas, hyperbolas, Bezier and B-spline curves, curves cut to length and offset curves; edges that have no curve in space, only a curve in the parameters of a surface (lines, circles, ellipses, parabolas, hyperbolas, Bezier and B-spline curves there); edges that are one point (the tip of a cone, the ends of a sphere); copies of a shape placed by locations, shifted, turned, scaled or mirrored, a location made of others included. The tables of triangles and of points along edges that a file may carry from an earlier meshing are read past: the triangles are made anew. In version 3 the description and OpenCASCADE itself disagree on one detail (whether the end points of a curve on a surface are written out after it): meshport reads such a file either way.
 
 **What it doesn't, yet.** Each of these is refused by name, never skipped: periodic B-spline curves and surfaces (the format's description gives no formula for them); the binary kind of BREP; a face without a surface (triangles only); an edge with neither kind of curve; shapes marked internal or external; a left-handed set of axes; an offset curve in a surface's parameters or swept into a surface; a mirrored placement inside a solid (one that places a whole solid is read).
