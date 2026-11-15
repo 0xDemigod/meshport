@@ -524,3 +524,19 @@ def test_a_face_that_would_lie_over_itself_is_refused():
     assert not _overlaps(bulge, (turn, None), [rim, seam, hole])  # no seam walked both ways: a band may wind on (a thread)
     assert not _overlaps(bulge, (None, None), [rim, seam, hole, seam[::-1]])  # nothing to go round
 
+
+@pytest.mark.parametrize("lift, shift", [(0.01, 0.0), (0.0, 0.01), (0.01, 0.03)])
+@pytest.mark.parametrize("detail", ["normal", "fine"])
+def test_a_free_form_face_whose_edges_are_off_it(lift, shift, detail):
+    """Files are only so exact: a rounded corner's edges can lie many tolerances off its surface. The
+    face is brought as close to its surface as its own edges are and no closer (it used to be cut
+    for ever, towards the edge points), and no two points come out in one place."""
+    w = StepWriter()
+    scene = step.read(w.file([bump(w, 0.4, lift, shift)], kind="MANIFOLD_SURFACE_SHAPE_REPRESENTATION"), detail=detail)
+    mesh = next(node.mesh for node, _ in scene.walk() if node.mesh is not None)
+    places = (mesh.positions * 1000).astype(np.float32)  # as an STL file holds them
+    assert len(np.unique(places, axis=0)) == len(places) > 100
+    plain = StepWriter()
+    true = triangles(step.read(plain.file([bump(plain, 0.4)], kind="MANIFOLD_SURFACE_SHAPE_REPRESENTATION")))
+    assert area(triangles(scene)) == pytest.approx(area(true), rel=0.1)
+

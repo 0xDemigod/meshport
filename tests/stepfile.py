@@ -196,9 +196,11 @@ def torus(w: StepWriter, major: float, minor: float) -> str:
     return w.solid([w.face(surface, [[(around, True), (tube, True), (around, False), (tube, False)]])])
 
 
-def bump(w: StepWriter, height: float) -> str:
-    """A unit square sheet that rises to a bump in the middle: one B-spline surface, straight edges."""
-    grid = [[w.point((i / 2, j / 2, height if i == j == 1 else 0.0)) for j in range(3)] for i in range(3)]
+def bump(w: StepWriter, height: float, lift: float = 0.0, shift: float = 0.0) -> str:
+    """A unit square sheet that rises to a bump in the middle: one B-spline surface, straight edges.
+    lift: the surface floats that far above its own edges, shift: and lies that far to one side of
+    them (files are only so exact)."""
+    grid = [[w.point((i / 2 + shift, j / 2, lift + (height if i == j == 1 else 0.0))) for j in range(3)] for i in range(3)]
     rows = ",".join("(" + ",".join(row) + ")" for row in grid)
     surface = w.add(f"B_SPLINE_SURFACE_WITH_KNOTS('',2,2,({rows}),.UNSPECIFIED.,.F.,.F.,.F.,(3,3),(3,3),(0.,1.),(0.,1.),.UNSPECIFIED.)")
     corners = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)]

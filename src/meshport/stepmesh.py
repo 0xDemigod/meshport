@@ -222,6 +222,33 @@ def _apart(score, t1, t2, count: int) -> np.ndarray:
     return (best[t1] == rank) & (best[t2] == rank)
 
 
+def _weld(tri: np.ndarray, positions: np.ndarray, snap: float) -> np.ndarray:
+    """tri with the two ends of every edge shorter than snap made one point: a file would hold them
+    as one place anyway (its numbers are only so fine), and whatever reads it would find triangles
+    there that share no edge with their neighbours."""
+    short = []
+    for lo in range(0, len(tri), CHUNK):
+        t = tri[lo:lo + CHUNK]
+        p = positions[t]
+        for k in range(3):
+            near = np.flatnonzero((t[:, k] != t[:, (k + 1) % 3]) & (_norm(p[:, k] - p[:, (k + 1) % 3]) <= snap))
+            if len(near):
+                short.append(t[near][:, [k, (k + 1) % 3]])
+    if not short:
+        return tri
+    short = np.concatenate(short).astype(np.int64)
+    label = np.arange(len(positions))
+    for _ in range(64):  # every point takes the lowest number among those it is joined to, until nothing changes
+        low = np.minimum(label[short[:, 0]], label[short[:, 1]])
+        was = label[short].copy()
+        np.minimum.at(label, short[:, 0], low)
+        np.minimum.at(label, short[:, 1], low)
+        label[short] = label[label[short]]
+        if (label[short] == was).all():
+            break
+    return label[tri].astype(tri.dtype)
+
+
 def _drop_lines(tri: np.ndarray, positions: np.ndarray) -> np.ndarray:
     """tri without the triangles whose three corners lie on one line, wherever taking them out leaves
     every edge they touch with two triangles or none. They cover nothing, but two of them back to
@@ -772,10 +799,11 @@ class Mesher:
         flipped = np.array(self.flips, bool)[self.tface]
         tri[flipped] = tri[flipped][:, ::-1]
         self.tri = self.tface = None
-        tri = tri[(tri[:, 0] != tri[:, 1]) & (tri[:, 1] != tri[:, 2]) & (tri[:, 2] != tri[:, 0])]
         positions = np.zeros((self.count, 3))
         positions[self.gid] = self.xyz
         self.xyz = self.gid = None
+        tri = _weld(tri, positions, self.q.snap)
+        tri = tri[(tri[:, 0] != tri[:, 1]) & (tri[:, 1] != tri[:, 2]) & (tri[:, 2] != tri[:, 0])]
         tri = _drop_lines(tri, positions)
         used = np.zeros(len(positions), bool)
         used[tri] = True
@@ -905,14 +933,24 @@ class Mesher:
                 pa, pb = self.xyz[va], self.xyz[vb]
                 mid_xy = (self.xy[va] + self.xy[vb]) / 2
                 mid, gap = self._lift(face, mid_xy, (pa + pb) / 2)
+                # what the surface adds to the ends' own error: an end that is off its surface (files are only
+                # so exact) takes the chord off with it, less the further along the chord one looks
+                off_a, off_b = self.off[va], self.off[vb]
+                gap -= (off_a + off_b) / 2
                 w = np.flatnonzero(wavy[face])
                 if len(w):  # a chord may cross such a surface at its middle and still be far off elsewhere
                     for f in (1 / 3, 2 / 3):
                         at, chord = self.xy[va[w]] * (1 - f) + self.xy[vb[w]] * f, pa[w] * (1 - f) + pb[w] * f
-                        gap[w] = np.maximum(gap[w], 1.125 * self._lift(face[w], at, chord)[1])
-                gap = np.maximum(gap - (self.off[va] + self.off[vb]) / 2, 0.0)  # what the surface adds to the ends' own error
+                        own = (1 - f) * off_a[w] + f * off_b[w]
+                        gap[w] = np.maximum(gap[w], 1.125 * (self._lift(face[w], at, chord)[1] - own))
+                gap = np.maximum(gap, 0.0)
                 length = _norm(pb - pa)
                 far = q.split(gap, length, SLACK)
+                # an edge from a point of the outline that is itself further off the surface than the tolerance:
+                # brought as close to the surface as that point is, and no closer (it would be cut for ever)
+                loose = np.maximum(off_a, off_b)
+                astray = loose > q.tol
+                far[astray] = gap[astray] > loose[astray]
                 kn[h[~far]] = kn[g[~far]] = True
                 # from here on: only the edges that are too far off
                 # (not where a corner of one of the edge's triangles already sits at its middle: a second point there helps nothing)
