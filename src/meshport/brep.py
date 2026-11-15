@@ -205,7 +205,7 @@ def _surface_record(w: _Words, depth: int = 0) -> tuple:
         return (8, rational, w.reals(nu * nv * (3 + rational)).reshape(nu, nv, 3 + rational))
     if kind == 9:
         rational = w.flag() | w.flag()
-        periodic = w.flag() | w.flag()
+        periodic = (w.flag(), w.flag())  # along u, along v
         pu, pv, nu, nv, ku, kv = w.int(), w.int(), w.count(), w.count(), w.count(), w.count()
         poles = w.reals(nu * nv * (3 + rational)).reshape(nu, nv, 3 + rational)
         return (9, rational, periodic, pu, pv, poles, w.reals(2 * ku).reshape(ku, 2), w.reals(2 * kv).reshape(kv, 2))
@@ -235,6 +235,64 @@ def _knots(pairs: np.ndarray, count: int, degree: int) -> np.ndarray:
     if (mults != np.round(mults)).any() or (np.abs(mults) > 1e6).any():
         raise ValueError("B-spline knots don't fit its control points")
     return expand_knots(pairs[:, 0], mults.astype(np.int64), count, degree)
+
+
+# Periodic B-splines (a record's periodic flag set). The format's description gives the flag as "0"
+# and no layout for when it is 1, so the layout was worked out against gmsh 4.15.2 run as a black
+# box (nothing of OpenCASCADE's or gmsh's own code was read): BREP files with one edge or one face
+# on a periodic record were written by hand, gmsh opened them, and the points its getValue() gave
+# were compared with every way of matching the file's poles to the knots. What fits, to 3e-16 of the
+# shape's size where the next best way is 8% to 58% of it off:
+#
+# - The record holds the knots of one period, each with how often it counts. The last knot counts
+#   as often as the first, none more often than the degree, and there is one pole for each count
+#   of every knot but the last. (gmsh refuses a record that breaks any of these.)
+# - The knots go on for ever, a period on and a period back, and so do the poles, the last
+#   followed by the first again.
+# - The file's first pole goes with the first basis function that is not zero where the curve
+#   starts: the one that begins degree knots (counted with how often they count) before the last
+#   copy of the first knot. Each pole after it goes with the next basis function.
+# - The curve is given on the whole period; past its ends it comes round again.
+# - A surface has a periodic flag for u and one for v, in that order, and the same holds along each.
+#
+# Evidence: 13 curves (degrees 1 to 5, the first knot counted once up to degree times, even and
+# uneven knots, with and without weights) and 9 surfaces (periodic along u, along v and both,
+# with and without weights), all hand-written; and in the 15 files gmsh wrote that hold periodic
+# B-splines, the 120 curves of their edges in a surface's parameters (11 of them periodic
+# themselves), laid on that surface, land on the edge's curve in space within 4e-5 of the part's
+# size (those 11 within 6e-9), and miss it by 2e-3 or more with the poles listed one place on.
+# The tests hold seven of the hand-written records with gmsh's points. So a periodic B-spline is
+# read as the open one it equals: the knots of one period with degree more on either side, and
+# the first degree poles once more after the last.
+
+def _round_knots(pairs: np.ndarray, count: int, degree: int) -> tuple:
+    """(the knots, which of the file's poles each control point is) of the open B-spline that a
+    periodic one with these knots and count poles equals."""
+    values, mults = pairs[:, 0], pairs[:, 1]
+    if len(pairs) < 2 or (mults != np.round(mults)).any() or (mults < 1).any() or (mults > degree).any() \
+            or mults[0] != mults[-1] or int(mults[:-1].sum()) != count or not (np.diff(values) > 0).all():
+        raise ValueError("a periodic B-spline's knots don't fit its control points")
+    mults = mults.astype(np.int64)
+    one = np.repeat(values[:-1], mults[:-1])  # one period, the first copy of the first knot at 0
+    at = np.arange(count + 2 * degree + 1) + int(mults[0]) - 1 - degree
+    knots = one[at % count] + (values[-1] - values[0]) * (at // count)
+    knots[(at >= count) & (at < count + mults[0])] = values[-1]  # (the last knot as the file has it, to the digit)
+    return knots, np.arange(count + degree) % count
+
+
+def _spline_curve(rec: tuple, size: int) -> BSplineCurve:
+    """A B-spline record as a curve: in space (size 3), or flat with z = 0 (size 2)."""
+    _, rational, periodic, degree, poles, pairs = rec
+    if periodic:
+        knots, which = _round_knots(pairs, len(poles), degree)
+        poles = poles[which]
+    else:
+        knots = _knots(pairs, len(poles), degree)
+    points = poles[:, :3] if size == 3 else np.concatenate([poles[:, :2], np.zeros((len(poles), 1))], axis=1)
+    curve = BSplineCurve(degree, points, knots, poles[:, size] if rational else None)
+    if periodic:
+        curve.period = curve.hi - curve.lo
+    return curve
 
 
 class _OffsetCurve:
@@ -275,10 +333,7 @@ def _make_curve(rec: tuple) -> tuple:
         _, rational, degree, poles = rec
         return BSplineCurve(degree, poles[:, :3], _bezier_knots(degree), poles[:, 3] if rational else None), 1.0
     if kind == 7:
-        _, rational, periodic, degree, poles, knots = rec
-        if periodic:
-            raise _unread("a periodic B-spline curve")
-        return BSplineCurve(degree, poles[:, :3], _knots(knots, len(poles), degree), poles[:, 3] if rational else None), 1.0
+        return _spline_curve(rec, 3), 1.0
     if kind == 8:
         return _make_curve(rec[2])
     base, factor = _make_curve(rec[3])
@@ -292,18 +347,14 @@ def _make_curve2(rec: tuple):
         raise _unread("an offset curve in a surface's parameters")
     if kind == 8:
         return _make_curve2(rec[2])
-    if kind in (6, 7):
-        if kind == 6:
-            _, rational, degree, poles = rec
-            knots = _bezier_knots(degree)
-        else:
-            _, rational, periodic, degree, poles, knots = rec
-            if periodic:
-                raise _unread("a periodic B-spline curve")
-            knots = _knots(knots, len(poles), degree)
+    if kind == 6:
+        _, rational, degree, poles = rec
         flat = np.concatenate([poles[:, :2], np.zeros((len(poles), 1))], axis=1)
-        curve = BSplineCurve(degree, flat, knots, poles[:, 2] if rational else None)
+        curve = BSplineCurve(degree, flat, _bezier_knots(degree), poles[:, 2] if rational else None)
         return lambda t: curve.evaluate(t, wrap=False)[:, :2]
+    if kind == 7:
+        curve, periodic = _spline_curve(rec, 2), bool(rec[2])  # (only a periodic one comes round again past its ends)
+        return lambda t: curve.evaluate(t, wrap=periodic)[:, :2]
     v = rec[1]
     p, x = v[:2], unit(v[2:4])
     if kind == 1:
@@ -362,10 +413,19 @@ def _make_surface(rec: tuple) -> tuple:
                               poles[..., 3] if rational else None), (1.0, 1.0)
     if kind == 9:
         _, rational, periodic, pu, pv, poles, ku, kv = rec
-        if periodic:
-            raise _unread("a periodic B-spline surface")
-        return BSplineSurface(pu, pv, poles[..., :3], _knots(ku, poles.shape[0], pu), _knots(kv, poles.shape[1], pv),
-                              poles[..., 3] if rational else None), (1.0, 1.0)
+        if periodic[0]:
+            ku, which = _round_knots(ku, poles.shape[0], pu)
+            poles = poles[which]
+        else:
+            ku = _knots(ku, poles.shape[0], pu)
+        if periodic[1]:
+            kv, which = _round_knots(kv, poles.shape[1], pv)
+            poles = poles[:, which]
+        else:
+            kv = _knots(kv, poles.shape[1], pv)
+        surface = BSplineSurface(pu, pv, poles[..., :3], ku, kv, poles[..., 3] if rational else None)
+        surface.period = tuple(float(surface.span[axis]) if periodic[axis] else surface.period[axis] for axis in (0, 1))
+        return surface, (1.0, 1.0)
     base, factors = _make_surface(rec[2])
     return (base if kind == 10 else Offset(base, rec[1])), factors
 

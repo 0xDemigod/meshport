@@ -248,14 +248,112 @@ def sphere(w: BrepWriter, r) -> int:
     return w.solid(w.face(surface, w.wire((low, "+"), (seam, "+"), (top, "-"), (seam, "-"))))
 
 
-def torus(w: BrepWriter, major, minor) -> int:
-    """One face, closed both ways: each of its two circles is walked there and back."""
-    surface = w.surface(f"5 {num((0, 0, 0), (0, 0, 1), (1, 0, 0), (0, 1, 0), major, minor)}")
+_ROUND = [(1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1), (0, -1), (1, -1)]  # a circle's poles: on it, then a corner
+_ROUND_WEIGHTS = [1.0, math.sqrt(0.5)] * 4
+
+
+def torus(w: BrepWriter, major, minor, spline: bool = False) -> int:
+    """One face, closed both ways: each of its two circles is walked there and back. spline: the
+    surface is a periodic B-spline surface, the exact torus that a circle of weighted poles turned
+    about the axis makes (degree 2 both ways, every knot counted twice)."""
+    if spline:
+        poles = [[((major + minor * a) * x, (major + minor * a) * y, minor * b) for a, b in _ROUND] for x, y in _ROUND]
+        weights = [[wu * wv for wv in _ROUND_WEIGHTS] for wu in _ROUND_WEIGHTS]
+        knots = [k * math.pi / 2 for k in range(5)]
+        surface = w.surface(surface_record(2, 2, poles, knots, [2] * 5, knots, [2] * 5, True, True, weights))
+    else:
+        surface = w.surface(f"5 {num((0, 0, 0), (0, 0, 1), (1, 0, 0), (0, 1, 0), major, minor)}")
     v = w.vertex((major + minor, 0, 0))
     long = w.edge(w.curve(circle((0, 0, 0), (0, 0, 1), (1, 0, 0), major + minor)), 0, TWO_PI, v, v,
                   [_seam(w, surface, 0, TWO_PI, "u")])
     short = w.edge(w.curve(circle((major, 0, 0), (0, -1, 0), (1, 0, 0), minor)), 0, TWO_PI, v, v, [_seam(w, surface, 0, TWO_PI)])
     return w.solid(w.face(surface, w.wire((long, "+"), (short, "+"), (long, "-"), (short, "-"))))
+
+
+def ring_record(size: int, degree: int, poles, knots, mults, weights=None) -> str:
+    """A periodic B-spline curve's record, in space or (size 2) in a surface's parameters: the knots
+    of one period with how often each counts, the last as often as the first, and one pole for each
+    count of every knot but the last."""
+    rows = [num(p[:size]) + ("" if weights is None else " " + num(weights[i])) for i, p in enumerate(poles)]
+    return (f"7 {int(weights is not None)} 1  {degree} {len(rows)} {len(knots)}  " + "  ".join(rows) + " \n "
+            + " ".join(f"{num(k)} {m}" for k, m in zip(knots, mults)))
+
+
+def surface_record(pu: int, pv: int, poles, ku, mu, kv, mv, round_u=False, round_v=False, weights=None) -> str:
+    """A B-spline surface's record: poles[i][j] along u, then along v, periodic along either where said."""
+    rational = int(weights is not None)
+    rows = "\n".join(" ".join(num(p) + (" " + num(weights[i][j]) if rational else "") for j, p in enumerate(row)) + " "
+                     for i, row in enumerate(poles))
+    knots = "\n\n".join("\n".join(f"{num(k)} {m}" for k, m in zip(ks, ms)) for ks, ms in ((ku, mu), (kv, mv)))
+    return (f"9 {rational} {rational} {int(round_u)} {int(round_v)} {pu} {pv} {len(poles)} {len(poles[0])} {len(ku)} {len(kv)} "
+            f"{rows}\n\n{knots}\n")
+
+
+def _cross(a, b) -> float:
+    return float(a[0] * b[1] - a[1] * b[0])
+
+
+def parabola_ring() -> tuple:
+    """(degree, poles, knots, how often each counts, weights, where it starts, the area inside) of a
+    closed outline of six parabola pieces: a periodic B-spline of degree 2 on uneven knots, each
+    counted once. Piece j runs from Q j to Q j+1 and is the parabola that leaves along the line to
+    pole j+1 and arrives along the line from it, where Q j divides the line from pole j to pole j+1
+    as the knot steps on either side of knot j. By Archimedes each piece adds two thirds of the
+    triangle (Q j, pole j+1, Q j+1) to the polygon of the Q."""
+    poles = np.array([(10, 0), (6, 9), (-5, 8), (-11, 0), (-4, -9), (7, -7)], float)
+    knots = np.array([0, 1, 2.5, 3, 4.5, 5, 7])
+    n, step = len(poles), np.diff(knots)
+    q = [(step[j] * poles[j] + step[j - 1] * poles[(j + 1) % n]) / (step[j] + step[j - 1]) for j in range(n)]
+    area = sum(_cross(q[j], q[(j + 1) % n]) / 2 + _cross(poles[(j + 1) % n] - q[j], q[(j + 1) % n] - q[j]) / 3 for j in range(n))
+    return 2, poles, knots, [1] * 7, None, q[0], area
+
+
+def circle_ring(r: float) -> tuple:
+    """The same of a circle as a periodic B-spline: four quarter turns of degree 2, every knot counted
+    twice, the poles between the quarters weighing the square root of a half."""
+    poles = r * np.array(_ROUND, float)
+    return 2, poles, np.arange(5.0), [2] * 5, _ROUND_WEIGHTS, poles[0], math.pi * r * r
+
+
+def ring_prism(w: BrepWriter, height, outline: tuple, side: str = "swept", flat_only: bool = False) -> int:
+    """A closed spline outline (parabola_ring, circle_ring) swept up by height: its volume is the
+    outline's area times the height. side: the side's surface as the outline swept along the axis
+    ("swept"), as a B-spline surface that is periodic along u ("surface"), or along v ("turned": its
+    own normal then looks into the solid, and the face is used the other way round). flat_only: the
+    top outline has no curve in space, only a periodic B-spline in the parameters of the lid's plane."""
+    degree, poles, knots, mults, weights, start, _ = outline
+    rational = weights is not None
+
+    def ring(z, size=3):
+        return ring_record(size, degree, [(x, y, z) for x, y in poles], knots, mults, weights)
+
+    grid = [[(x, y, z) for z in (0, height)] for x, y in poles]  # along the outline, then up
+    up = ([0, height], [2, 2])
+    if side == "swept":
+        side_surface = w.surface(f"6 {num((0, 0, 1))} \n" + ring(0))
+    elif side == "surface":
+        side_surface = w.surface(surface_record(degree, 1, grid, knots, mults, *up, round_u=True,
+                                                weights=[[k, k] for k in weights] if rational else None))
+    else:
+        side_surface = w.surface(surface_record(1, degree, list(zip(*grid)), *up, knots, mults, round_v=True,
+                                                weights=[weights, weights] if rational else None))
+    axis, x = (0, 0, 1), (1, 0, 0)
+    lid_surface, floor_surface = w.surface(plane((0, 0, height), axis, x)), w.surface(plane((0, 0, 0), axis, x))
+    top, bottom = w.vertex((*start, height)), w.vertex((*start, 0))
+    first, last = float(knots[0]), float(knots[-1])
+    if flat_only:
+        top_edge = w.edge(0, first, last, top, top, [w.on_surface(w.curve2(ring(height, 2)), lid_surface, first, last)])
+    else:
+        top_edge = w.edge(w.curve(ring(height)), first, last, top, top)
+    seam_edge = w.edge(w.curve(f"1 {num((*start, 0), axis)} "), 0, height, bottom, top)
+    bottom_edge = w.edge(w.curve(ring(0)), first, last, bottom, bottom)
+    if side == "turned":
+        around_face = (w.face(side_surface, w.wire((seam_edge, "-"), (bottom_edge, "-"), (seam_edge, "+"), (top_edge, "+"))), "-")
+    else:
+        around_face = w.face(side_surface, w.wire((top_edge, "-"), (seam_edge, "-"), (bottom_edge, "+"), (seam_edge, "+")))
+    lid = w.face(lid_surface, w.wire((top_edge, "+")))
+    floor = w.face(floor_surface, w.wire((bottom_edge, "+")))
+    return w.solid(around_face, lid, (floor, "-"))
 
 
 def bump(w: BrepWriter, a, b, h, lift, spline: bool = False) -> int:

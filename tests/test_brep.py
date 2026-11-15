@@ -15,13 +15,18 @@ from brepfile import (
     BrepWriter,
     box,
     bump,
+    circle_ring,
     cone,
     conic_prism,
     cylinder,
     move,
     num,
+    parabola_ring,
     plane,
+    ring_prism,
+    ring_record,
     sphere,
+    surface_record,
     torus,
     with_tables,
 )
@@ -79,6 +84,18 @@ SOLIDS = [
     ("parabola", lambda w, k=1.0: conic_prism(w, "parabola", 9, 5 * k, f=1.5)[0], 4 / 3 * 9 * 2 * math.sqrt(1.5 * 9) * 5),
     ("hyperbola", lambda w, k=1.0: conic_prism(w, "hyperbola", 9, 5 * k, ka=3, kb=2)[0],
      (9 * 2 * math.sqrt(8) - 6 * math.asinh(math.sqrt(8))) * 5),
+    # periodic B-splines: closed outlines and the surfaces swept from them
+    ("closed spline outline", lambda w, k=1.0: ring_prism(w, 9 * k, parabola_ring()), parabola_ring()[6] * 9),
+    ("closed spline outline, on its plane only", lambda w, k=1.0: ring_prism(w, 9 * k, parabola_ring(), flat_only=True),
+     parabola_ring()[6] * 9),
+    ("circle as a periodic spline", lambda w, k=1.0: ring_prism(w, 9 * k, circle_ring(5)), math.pi * 25 * 9),
+    ("circle as a periodic spline, on its plane only", lambda w, k=1.0: ring_prism(w, 9 * k, circle_ring(5), flat_only=True),
+     math.pi * 25 * 9),
+    ("side periodic along u", lambda w, k=1.0: ring_prism(w, 9 * k, parabola_ring(), side="surface"), parabola_ring()[6] * 9),
+    ("side periodic along v", lambda w, k=1.0: ring_prism(w, 9 * k, parabola_ring(), side="turned"), parabola_ring()[6] * 9),
+    ("round side periodic along u", lambda w, k=1.0: ring_prism(w, 9 * k, circle_ring(5), side="surface"), math.pi * 25 * 9),
+    ("round side periodic along v", lambda w, k=1.0: ring_prism(w, 9 * k, circle_ring(5), side="turned"), math.pi * 25 * 9),
+    ("torus periodic both ways", lambda w, k=1.0: torus(w, 10 * k, 3, spline=True), 2 * math.pi ** 2 * 10 * 9),
 ]
 
 
@@ -94,8 +111,107 @@ def test_solids_hold_the_volume_of_their_formula(name, make, exact):
 
 
 def test_the_test_solids_are_what_their_formulas_say():
-    assert conic_prism(BrepWriter(), "parabola", 9, 5, f=1.5)[1] == pytest.approx(SOLIDS[-2][2], rel=1e-12)
-    assert conic_prism(BrepWriter(), "hyperbola", 9, 5, ka=3, kb=2)[1] == pytest.approx(SOLIDS[-1][2], rel=1e-12)
+    assert conic_prism(BrepWriter(), "parabola", 9, 5, f=1.5)[1] == pytest.approx(
+        next(s for s in SOLIDS if s[0] == "parabola")[2], rel=1e-12)
+    assert conic_prism(BrepWriter(), "hyperbola", 9, 5, ka=3, kb=2)[1] == pytest.approx(
+        next(s for s in SOLIDS if s[0] == "hyperbola")[2], rel=1e-12)
+    # the outline of parabola pieces: each piece drawn as the parabola through its three points, 2,000 points a piece
+    _, poles, knots, _, _, start, inside = parabola_ring()
+    step, t = np.diff(knots), np.arange(2000)[:, None] / 2000
+    q = [(step[j] * poles[j] + step[j - 1] * poles[(j + 1) % 6]) / (step[j] + step[j - 1]) for j in range(6)]
+    line = np.concatenate([(1 - t) ** 2 * q[j] + 2 * t * (1 - t) * poles[(j + 1) % 6] + t * t * q[(j + 1) % 6] for j in range(6)])
+    x, y = line.T
+    assert 0.5 * float(np.sum(x * np.roll(y, -1) - y * np.roll(x, -1))) == pytest.approx(inside, rel=1e-6)
+    assert inside == pytest.approx(239.8409722222222, rel=1e-12) and np.allclose(start, [22 / 3, 6])
+
+
+# What gmsh 4.15.2 (OpenCASCADE) gives for periodic B-splines written by hand, one edge or one face a
+# file: (degree, poles, knots, how often each counts, weights), the parameters asked for and the
+# points its getValue() answered, to twelve digits.
+_RING = [(10, 0, 1), (6, 9, 0), (-5, 8, 2), (-11, 0, 0), (-4, -9, 1), (7, -7, 0), (12, -3, 2), (11, -1, 1)]
+_STEPS = [0, 1, 2.5, 3, 4.5, 5, 7]
+GMSH_CURVES = [
+    ("every knot once", (3, _RING[:6], _STEPS, [1] * 7, None), [0, 0.4, 2.5, 3.7, 6.9],
+     [[3.12169312169, 7.84656084656, 0.687830687831], [0.539885714286, 8.24739047619, 1.0019047619],
+      [-8.5, -2.55952380952, 0.404761904762], [0.832283333333, -7.43599285714, 0.517288095238],
+      [3.71169021164, 7.60655582011, 0.634585978836]]),
+    ("the first knot twice", (3, _RING[:7], _STEPS, [2, 1, 1, 1, 1, 1, 2], None), [0, 0.4, 2.5, 3.7, 6.9],
+     [[7.33333333333, 6.0, 0.333333333333], [4.51904, 8.12757333333, 0.367253333333], [-8.5, -2.55952380952, 0.404761904762],
+      [0.88945, -7.52174285714, 0.545871428571], [7.72505666667, 5.12659, 0.434136666667]]),
+    ("the first knot three times", (3, _RING, _STEPS, [3, 1, 1, 1, 1, 1, 3], None), [0, 0.4, 2.5, 3.7, 6.9],
+     [[10.0, 0.0, 1.0], [5.09504, 6.83157333333, 0.511253333333], [-8.5, -2.55952380952, 0.404761904762],
+      [0.88945, -7.52174285714, 0.545871428571], [10.148195, -0.154465, 1.00572]]),
+    ("degree 5 with weights", (5, _RING[:7], [-1, 0, 2.5, 3, 4.5], [3, 1, 2, 1, 3], [1, 2, 1, 0.5, 1, 3, 1]),
+     [-1, -0.4, 2.5, 3.7, 4.4],
+     [[5.14229249012, 8.18181818182, 0.292490118577], [1.0846421423, 8.14039301797, 0.779988767901],
+      [6.51491801366, -6.69715566269, 0.348461894646], [9.05996672206, 0.704410323048, 0.887669373514],
+      [5.66672353187, 7.77459408124, 0.281670523991]]),
+]
+_ROUND5 = [(10, 0), (3, 9), (-8, 6), (-8, -6), (3, -9), (9, -5)]
+_TOPS = [5, 6, 5, 7, 5, 5]
+_KNOTS5 = [0, 1, 2.5, 3, 4, 6]
+GMSH_SURFACES = [
+    ("periodic along u", (3, 1, [[(x, y, 0), (x, y, z)] for (x, y), z in zip(_ROUND5[:5], _TOPS)], _KNOTS5, [1] * 6, [0, 1], [2, 2],
+                          True, False, None),
+     [(0, 0), (0.3, 0.2), (2.5, 0.5), (4.2, 0.9), (5.9, 1)],
+     [[0.324074074074, 7.36111111111, 0.0], [-1.69744259259, 7.36386111111, 1.10667740741], [-3.875, -6.625, 3.08333333333],
+      [7.05407407407, -1.21631746032, 4.62813333333], [0.980509259259, 7.24071031746, 5.63521296296]]),
+    ("periodic along v, with weights", (1, 3, [[(x, y, 0) for x, y in _ROUND5], [(x, y, z) for (x, y), z in zip(_ROUND5, _TOPS)]],
+                                        [0, 1], [2, 2], _KNOTS5, [2, 1, 1, 1, 1, 2], False, True, [[1, 2, 1, 1, 0.5, 1]] * 2),
+     [(0, 0), (0.2, 0.3), (0.5, 2.5), (0.9, 4.2), (1, 5.9)],
+     [[4.4, 7.2, 0.0], [2.87653485449, 8.24651380718, 1.17768687853], [-5.46153846154, -6.07692307692, 3.21794871795],
+      [8.24367333407, -4.52436733341, 4.50139241905], [4.90496751533, 6.53123098328, 5.72740907955]]),
+    ("periodic both ways", (2, 3, [[(13, 0, 0), (10, 0, 3), (7, 0, 0), (10, 0, -3)], [(0, 13, 1), (0, 10, 3), (0, 7, 0), (0, 10, -3)],
+                                   [(-13, 0, 0), (-10, 0, 3), (-7, 0, 1), (-10, 0, -3)], [(0, -13, 0), (0, -10, 4), (0, -7, 0), (0, -10, -3)]],
+                            [0, 1, 2.5, 3, 4], [1] * 5, [0, 1, 2, 4, 5], [1] * 5, True, True, None),
+     [(0, 0), (0.3, 0.2), (2.5, 2.5), (3.2, 4.9), (3.9, 1)],
+     [[4.9375, 4.9375, 2.1875], [1.952687, 6.717617, 2.009204], [-2.5859375, -7.7578125, -1.7421875],
+      [5.60713416667, -4.12090583333, 2.44442638889], [4.633125, 3.136875, 0.126111111111]]),
+]
+
+
+def _words(text: str):
+    return brep._Words(text)
+
+
+@pytest.mark.parametrize("name, spline, params, points", GMSH_CURVES, ids=[c[0] for c in GMSH_CURVES])
+def test_a_periodic_curve_lies_where_gmsh_has_it(name, spline, params, points):
+    """The file's first pole goes with the first basis function that is not zero where the curve
+    starts: in space and in a surface's parameters, and past the curve's ends round again."""
+    degree, poles, knots, mults, weights = spline
+    curve, factor = brep._make_curve(brep._curve_record(_words(ring_record(3, degree, poles, knots, mults, weights))))
+    assert factor == 1.0 and np.abs(curve.evaluate(np.array(params, float)) - points).max() < 1e-9
+    period = knots[-1] - knots[0]
+    assert np.abs(curve.evaluate(np.array(params, float) + period) - points).max() < 1e-9
+    assert np.abs(curve.evaluate(np.array(params[1:], float) - period) - points[1:]).max() < 1e-9
+    flat = brep._make_curve2(brep._curve2_record(_words(ring_record(2, degree, poles, knots, mults, weights))))
+    level = brep._make_curve(brep._curve_record(_words(ring_record(3, degree, [(x, y, 0) for x, y, _ in poles], knots, mults,
+                                                                   weights))))[0]
+    more = np.concatenate([params, np.array(params) + period, np.linspace(knots[0], knots[-1], 50)])
+    assert np.abs(flat(more) - level.evaluate(more)[:, :2]).max() < 1e-12
+    assert np.abs(flat(np.array(params, float)) - np.array(points)[:, :2]).max() < 1e-9
+    # control: the same poles listed one place on are another curve
+    turned = brep._make_curve(brep._curve_record(_words(ring_record(3, degree, poles[1:] + poles[:1], knots, mults,
+                                                                    None if weights is None else weights[1:] + weights[:1]))))[0]
+    assert np.abs(turned.evaluate(np.array(params, float)) - points).max() > 0.5
+
+
+@pytest.mark.parametrize("name, spline, params, points", GMSH_SURFACES, ids=[s[0] for s in GMSH_SURFACES])
+def test_a_periodic_surface_lies_where_gmsh_has_it(name, spline, params, points):
+    surface, factors = brep._make_surface(brep._surface_record(_words(surface_record(*spline))))
+    assert factors == (1.0, 1.0) and np.abs(surface.evaluate(np.array(params, float)) - points).max() < 1e-9
+    round_u, round_v = spline[7], spline[8]
+    assert (surface.period[0] is not None) == round_u and (surface.period[1] is not None) == round_v
+    spans = np.array([spline[3][-1] - spline[3][0] if round_u else 0, spline[5][-1] - spline[5][0] if round_v else 0])
+    assert np.abs(surface.evaluate(np.array(params, float) + spans) - points).max() < 1e-9   # round again
+    # control: the same poles listed one place on along the periodic parameter are another surface
+    poles, weights = [list(row) for row in spline[2]], spline[9] and [list(row) for row in spline[9]]
+    if round_u:
+        poles, weights = poles[1:] + poles[:1], weights and weights[1:] + weights[:1]
+    else:
+        poles, weights = [row[1:] + row[:1] for row in poles], weights and [row[1:] + row[:1] for row in weights]
+    turned = brep._make_surface(brep._surface_record(_words(surface_record(*spline[:2], poles, *spline[3:9], weights))))[0]
+    assert np.abs(turned.evaluate(np.array(params, float)) - points).max() > 0.5
 
 
 def test_detail_levels():
@@ -223,13 +339,29 @@ def test_only_the_solids_of_a_file_are_read():
         brep.read(w.file(w.group("Co", next(i for i, s in enumerate(w.shapes) if s[0] == "Wi"))))
 
 
+@pytest.mark.parametrize("mults, count, side", [
+    ([3, 1, 1, 1, 1, 1, 3], 8, "swept"),     # a knot counted more often than the degree
+    ([1, 1, 3, 1, 1, 1, 1], 8, "swept"),
+    ([2, 1, 1, 1, 1, 1, 1], 7, "swept"),     # the last knot not as often as the first
+    ([1, 1, 1, 1, 1, 1, 2], 6, "swept"),
+    ([1, 1, 1, 1, 1, 1, 1], 7, "swept"),     # a pole too many
+    ([1, 1, 1, 1, 1, 1, 1], 5, "swept"),     # a pole too few
+    ([1, 1, 1, 1, 1, 1, 1], 7, "surface"),
+    ([2, 1, 1, 1, 1, 1, 1], 7, "turned"),
+])
+def test_a_periodic_spline_whose_knots_do_not_fit_is_damaged(mults, count, side):
+    """What gmsh refuses too: a periodic B-spline has one pole for each count of every knot but the
+    last, its last knot counts as often as its first, and none more often than the degree."""
+    degree, poles, knots, _, _, start, inside = parabola_ring()
+    more = np.array([poles[i % 6] for i in range(count)])
+    w = BrepWriter()
+    with pytest.raises(MeshportError, match="damaged .*periodic B-spline"):
+        brep.read(w.file(ring_prism(w, 9, (degree, more, knots, mults, None, start, inside), side=side)))
+    w = BrepWriter()   # control: with the knots that fit it reads
+    assert within(triangles(brep.read(w.file(ring_prism(w, 9, parabola_ring(), side=side)))), inside * 9, 1e-3)
+
+
 def _refusals():
-    def periodic_curve(w):
-        return bump(w, 30, 20, 10, 6), (b"7 1 0  2 3 2", b"7 1 1  2 3 2")
-
-    def periodic_surface(w):
-        return bump(w, 30, 20, 10, 6, spline=True), (b"9 1 1 0 0 2 2", b"9 1 1 0 1 2 2")
-
     def curve_kind(w):
         root = box(w, 3, 2, 1)
         w.curve("13 1 2 3")
@@ -277,8 +409,7 @@ def _refusals():
         w.shapes[index] = (kind, body, flags, [*parts, ("+", next(i for i, s in enumerate(w.shapes) if s[0] == "Ed"), 0)])
         return root, None
 
-    return [(periodic_curve, "a periodic B-spline curve"), (periodic_surface, "a periodic B-spline surface"),
-            (curve_kind, "a curve of kind 13"), (curve2_kind, "a 2D curve of kind 10"), (surface_kind, "a surface of kind 12"),
+    return [(curve_kind, "a curve of kind 13"), (curve2_kind, "a 2D curve of kind 10"), (surface_kind, "a surface of kind 12"),
             (no_surface, "a face without a surface"), (inner_wire, "a wire of a face marked internal or external"),
             (left_handed, "a left-handed set of axes"), (offset_flat, "an offset curve in a surface's parameters"),
             (swept_offset, "an offset curve swept into a surface"), (loose_edge, "an edge in a face, outside any wire")]
@@ -374,12 +505,15 @@ _DAMAGE = r"""
 import random, sys, time
 import meshport
 from meshport import MeshportError, brep
-from brepfile import BrepWriter, box, bump, cone, conic_prism, cylinder, move, sphere, torus, with_tables
+from brepfile import (BrepWriter, box, bump, circle_ring, cone, conic_prism, cylinder, move, parabola_ring, ring_prism,
+                      sphere, torus, with_tables)
 rounds = int(sys.argv[1])
 files = []
 for version, make in ((1, lambda w: box(w, 3, 2, 1, inward=(1,))), (2, lambda w: cylinder(w, 5, 20, flat_only=True)),
                       (1, lambda w: sphere(w, 7)), (1, lambda w: cone(w, 6, 10)), (1, lambda w: torus(w, 10, 3)),
-                      (3, lambda w: bump(w, 30, 20, 10, 6, spline=True)), (1, lambda w: conic_prism(w, "hyperbola", 9, 5, ka=3, kb=2)[0])):
+                      (3, lambda w: bump(w, 30, 20, 10, 6, spline=True)), (1, lambda w: conic_prism(w, "hyperbola", 9, 5, ka=3, kb=2)[0]),
+                      (1, lambda w: ring_prism(w, 9, parabola_ring(), side="surface")),
+                      (2, lambda w: ring_prism(w, 9, circle_ring(5), flat_only=True)), (1, lambda w: torus(w, 10, 3, spline=True))):
     w = BrepWriter(version)
     root = make(w)
     with_tables(w)
