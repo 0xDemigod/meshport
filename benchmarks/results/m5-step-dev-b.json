@@ -10,25 +10,26 @@
   "normal": 3,
   "fine": 3
  },
- "note": "Development set B (50 parts, seed 7000 of the recipe as it was in round 3), as STEP, scored with the scorer for the first time on 2026-11-15, with meshport at b8a1ade. Every engine was run in this run, taking turns, three times at every detail level; nothing is carried over.",
+ "note": "Development set B (50 parts, seed 7000 of the recipe as it was in round 3), as STEP. Scored with the scorer for the first time on 2026-11-15 with meshport at c9d2546's reader (every engine run, taking turns, three times at every detail level). Scored again the same day with the same reader after held_04's reference was found unsound (its truth entry gives the evidence): held_04 was converted, measured and timed anew by every engine; the other 49 parts' rows are carried over from the first scoring.",
  "carried_over": {
   "coarse": {
-   "ours": 0,
-   "gmsh": 0,
-   "gmsh2": 0
+   "ours": 49,
+   "gmsh": 49,
+   "gmsh2": 49
   },
   "normal": {
-   "ours": 0,
-   "gmsh": 0,
-   "gmsh2": 0
+   "ours": 49,
+   "gmsh": 49,
+   "gmsh2": 49
   },
   "fine": {
-   "ours": 0,
-   "gmsh": 0,
-   "gmsh2": 0
+   "ours": 49,
+   "gmsh": 49,
+   "gmsh2": 49
   }
  },
  "unsound_references": {
+  "held_04": "the part's truth says so: the kernel reads two faces of its own file back as more surface than the file gives them, and its fine mesh has that surface. The faces are #1617 and #1735, three-sided B-spline patches (surfaces #549, #756; mirror images of each other) where a rounded edge runs out into the top face. By the file, each is 604.7 mm2 (its surface summed inside its loop of edges, in the surface's own parameters); the kernel gives 743.6 and 815.1 mm2 for them (two figures for two mirror images), and 3,971,561.0 mm2 for the whole part, where the model the file was written from had 3,971,207.7 (this entry) and meshport's fine mesh has 3,971,154.1. The kernel's fine mesh has 5,614 triangles (515.6 mm2) that no mesh of the file's faces comes near (up to 8.6 mm): every corner of them lies on one of those two surfaces (16,367 of 16,842, within 0.01 mm) or on the edge they share with the rounded face next to them (475); none of the 5,243 whose middle is within 0.01 mm of a patch lies inside that face's loop, and each of those lies under the rounded face next to it (#2022, #2051: its foot inside that face's loop, 1.8 mm under it at the median). So they are the two patches run on past their edges, inside the part: surface the file does not have. The file's own edges of the two patches lie up to 0.86 mm off the patches' surface, which is where a reader has to choose. The part is held to the model's volume and area; its surface goes unmeasured.",
   "held_37": "the kernel's fine mesh is 0.106% off the kernel's volume"
  },
  "unnamed_references": [],
@@ -90,8 +91,8 @@
     "exact_check: fail": 0,
     "exact_check: not tested": 50,
     "distance_check: pass": 49,
-    "distance_check: fail": 1,
-    "distance_check: not tested": 0,
+    "distance_check: fail": 0,
+    "distance_check: not tested": 1,
     "seconds_median": 0.24390925000079733
    },
    "gmsh": {
@@ -107,8 +108,8 @@
     "exact_check: fail": 0,
     "exact_check: not tested": 50,
     "distance_check: pass": 4,
-    "distance_check: fail": 42,
-    "distance_check: not tested": 4,
+    "distance_check: fail": 41,
+    "distance_check: not tested": 5,
     "seconds_median": 0.3728240000000369
    },
    "gmsh2": {
@@ -124,8 +125,8 @@
     "exact_check: fail": 0,
     "exact_check: not tested": 50,
     "distance_check: pass": 4,
-    "distance_check: fail": 46,
-    "distance_check: not tested": 0,
+    "distance_check: fail": 45,
+    "distance_check: not tested": 1,
     "seconds_median": 0.37460550000105286
    },
    "versus_gmsh": {
@@ -136,10 +137,10 @@
      "not tested": 5
     },
     "distance_worst": {
-     "win": 46,
+     "win": 45,
      "tie": 0,
      "loss": 0,
-     "not tested": 4
+     "not tested": 5
     },
     "triangles": {
      "win": 36,
@@ -166,9 +167,7 @@
     "theirs_median": 0.3728240000000369,
     "slower_than_twice": [],
     "more_memory": [],
-    "no_worse_on_distance_fails": [
-     "held_04"
-    ],
+    "no_worse_on_distance_fails": [],
     "volume_fails_no_worse": [
      "held_05",
      "held_23",
@@ -186,10 +185,10 @@
      "not tested": 1
     },
     "distance_worst": {
-     "win": 50,
+     "win": 49,
      "tie": 0,
      "loss": 0,
-     "not tested": 0
+     "not tested": 1
     },
     "triangles": {
      "win": 37,
@@ -216,9 +215,7 @@
     "theirs_median": 0.37460550000105286,
     "slower_than_twice": [],
     "more_memory": [],
-    "no_worse_on_distance_fails": [
-     "held_04"
-    ],
+    "no_worse_on_distance_fails": [],
     "volume_fails_no_worse": [
      "held_05",
      "held_16",
@@ -245,8 +242,8 @@
     "exact_check: fail": 0,
     "exact_check: not tested": 50,
     "distance_check: pass": 49,
-    "distance_check: fail": 1,
-    "distance_check: not tested": 0,
+    "distance_check: fail": 0,
+    "distance_check: not tested": 1,
     "seconds_median": 0.2628420500004722
    },
    "gmsh": {
@@ -261,9 +258,9 @@
     "exact_check: pass": 0,
     "exact_check: fail": 0,
     "exact_check: not tested": 50,
-    "distance_check: pass": 44,
+    "distance_check: pass": 43,
     "distance_check: fail": 2,
-    "distance_check: not tested": 4,
+    "distance_check: not tested": 5,
     "seconds_median": 0.4818917499997042
    },
    "gmsh2": {
@@ -278,9 +275,9 @@
     "exact_check: pass": 0,
     "exact_check: fail": 0,
     "exact_check: not tested": 50,
-    "distance_check: pass": 48,
+    "distance_check: pass": 47,
     "distance_check: fail": 2,
-    "distance_check: not tested": 0,
+    "distance_check: not tested": 1,
     "seconds_median": 0.48782199999914155
    },
    "versus_gmsh": {
@@ -293,8 +290,8 @@
     "distance_worst": {
      "win": 42,
      "tie": 3,
-     "loss": 1,
-     "not tested": 4
+     "loss": 0,
+     "not tested": 5
     },
     "triangles": {
      "win": 41,
@@ -335,8 +332,8 @@
     "distance_worst": {
      "win": 46,
      "tie": 3,
-     "loss": 1,
-     "not tested": 0
+     "loss": 0,
+     "not tested": 1
     },
     "triangles": {
      "win": 42,
@@ -382,8 +379,8 @@
     "exact_check: fail": 0,
     "exact_check: not tested": 50,
     "distance_check: pass": 49,
-    "distance_check: fail": 1,
-    "distance_check: not tested": 0,
+    "distance_check: fail": 0,
+    "distance_check: not tested": 1,
     "seconds_median": 0.33084615000007034
    },
    "gmsh": {
@@ -398,9 +395,9 @@
     "exact_check: pass": 0,
     "exact_check: fail": 0,
     "exact_check: not tested": 50,
-    "distance_check: pass": 45,
+    "distance_check: pass": 44,
     "distance_check: fail": 1,
-    "distance_check: not tested": 4,
+    "distance_check: not tested": 5,
     "seconds_median": 1.5007380500010186
    },
    "gmsh2": {
@@ -415,9 +412,9 @@
     "exact_check: pass": 0,
     "exact_check: fail": 0,
     "exact_check: not tested": 50,
-    "distance_check: pass": 49,
+    "distance_check: pass": 48,
     "distance_check: fail": 1,
-    "distance_check: not tested": 0,
+    "distance_check: not tested": 1,
     "seconds_median": 1.5532194999977946
    },
    "versus_gmsh": {
@@ -430,8 +427,8 @@
     "distance_worst": {
      "win": 4,
      "tie": 41,
-     "loss": 1,
-     "not tested": 4
+     "loss": 0,
+     "not tested": 5
     },
     "triangles": {
      "win": 42,
@@ -472,8 +469,8 @@
     "distance_worst": {
      "win": 4,
      "tie": 45,
-     "loss": 1,
-     "not tested": 0
+     "loss": 0,
+     "not tested": 1
     },
     "triangles": {
      "win": 43,
@@ -638,7 +635,11 @@
       },
       "distance_worst": 0.2717284497155521
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "win",
       "distance_worst": "win",
@@ -751,7 +752,11 @@
       },
       "distance_worst": 0.06009631711402001
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "win",
       "distance_worst": "win",
@@ -864,7 +869,11 @@
       },
       "distance_worst": 0.011440145258636097
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "tie",
       "distance_worst": "win",
@@ -1008,7 +1017,11 @@
       },
       "distance_worst": 0.23394827160101136
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "win",
       "distance_worst": "win",
@@ -1121,7 +1134,11 @@
       },
       "distance_worst": 0.06083087500732995
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "win",
       "distance_worst": "win",
@@ -1234,7 +1251,11 @@
       },
       "distance_worst": 0.011758898891180864
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "win",
       "distance_worst": "win",
@@ -1378,7 +1399,11 @@
       },
       "distance_worst": 0.21255342890702258
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "win",
       "distance_worst": "win",
@@ -1491,7 +1516,11 @@
       },
       "distance_worst": 0.03534238811780689
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "win",
       "distance_worst": "win",
@@ -1604,7 +1633,11 @@
       },
       "distance_worst": 0.004979884203431515
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "tie",
       "distance_worst": "tie",
@@ -1630,7 +1663,9 @@
     "truth": "kernel",
     "volume_mm3": 424634271.3853278,
     "area_mm2": 3971207.726671534,
-    "unit": "inch"
+    "unit": "inch",
+    "reference": "unsound",
+    "evidence": "the kernel reads two faces of its own file back as more surface than the file gives them, and its fine mesh has that surface. The faces are #1617 and #1735, three-sided B-spline patches (surfaces #549, #756; mirror images of each other) where a rounded edge runs out into the top face. By the file, each is 604.7 mm2 (its surface summed inside its loop of edges, in the surface's own parameters); the kernel gives 743.6 and 815.1 mm2 for them (two figures for two mirror images), and 3,971,561.0 mm2 for the whole part, where the model the file was written from had 3,971,207.7 (this entry) and meshport's fine mesh has 3,971,154.1. The kernel's fine mesh has 5,614 triangles (515.6 mm2) that no mesh of the file's faces comes near (up to 8.6 mm): every corner of them lies on one of those two surfaces (16,367 of 16,842, within 0.01 mm) or on the edge they share with the rounded face next to them (475); none of the 5,243 whose middle is within 0.01 mm of a patch lies inside that face's loop, and each of those lies under the rounded face next to it (#2022, #2051: its foot inside that face's loop, 1.8 mm under it at the median). So they are the two patches run on past their edges, inside the part: surface the file does not have. The file's own edges of the two patches lie up to 0.86 mm off the patches' surface, which is where a reader has to choose. The part is held to the model's volume and area; its surface goes unmeasured."
    },
    "reference": {
     "kernel_volume": 424638018.92281735,
@@ -1647,8 +1682,9 @@
     "mesh_volume": 424645783.5632796,
     "mesh_area": 3971980.621657342,
     "triangles": 258578,
-    "volume": 424638018.92281735,
-    "area": 3971560.9794219667
+    "volume": 424634271.3853278,
+    "area": 3971207.726671534,
+    "unsound": "the part's truth says so: the kernel reads two faces of its own file back as more surface than the file gives them, and its fine mesh has that surface. The faces are #1617 and #1735, three-sided B-spline patches (surfaces #549, #756; mirror images of each other) where a rounded edge runs out into the top face. By the file, each is 604.7 mm2 (its surface summed inside its loop of edges, in the surface's own parameters); the kernel gives 743.6 and 815.1 mm2 for them (two figures for two mirror images), and 3,971,561.0 mm2 for the whole part, where the model the file was written from had 3,971,207.7 (this entry) and meshport's fine mesh has 3,971,154.1. The kernel's fine mesh has 5,614 triangles (515.6 mm2) that no mesh of the file's faces comes near (up to 8.6 mm): every corner of them lies on one of those two surfaces (16,367 of 16,842, within 0.01 mm) or on the edge they share with the rounded face next to them (475); none of the 5,243 whose middle is within 0.01 mm of a patch lies inside that face's loop, and each of those lies under the rounded face next to it (#2022, #2051: its foot inside that face's loop, 1.8 mm under it at the median). So they are the two patches run on past their edges, inside the part: surface the file does not have. The file's own edges of the two patches lie up to 0.86 mm off the patches' surface, which is where a reader has to choose. The part is held to the model's volume and area; its surface goes unmeasured."
    },
    "details": {
     "coarse": {
@@ -1660,29 +1696,18 @@
        0
       ],
       "retried": false,
-      "seconds": 0.41735590000098455,
-      "peak_mb": 40.234375,
+      "seconds": 0.381951499999559,
+      "peak_mb": 40.14453125,
       "triangles": 2160,
       "open_edges": 0,
       "watertight": "pass",
       "volume": 424718368.250845,
       "area": 3970441.3434491022,
       "volume_check": "pass",
-      "distance_check": "fail",
+      "distance_check": "not tested",
       "exact_check": "not tested",
-      "volume_off": 0.01892184035510725,
-      "area_off": 0.028191332794981167,
-      "distance_to_reference": {
-       "median": 0.0,
-       "p95": 0.019261769596570617,
-       "worst": 0.024593587699299344
-      },
-      "distance_from_reference": {
-       "median": 0.0,
-       "p95": 0.01937117999586735,
-       "worst": 0.29573622395268906
-      },
-      "distance_worst": 0.29573622395268906
+      "volume_off": 0.019804540326630073,
+      "area_off": 0.019298492428000476
      },
      "gmsh": {
       "opened": true,
@@ -1692,29 +1717,18 @@
        0
       ],
       "retried": false,
-      "seconds": 5.427128699997411,
-      "peak_mb": 57.29296875,
+      "seconds": 5.071576399997866,
+      "peak_mb": 57.32421875,
       "triangles": 11344,
       "open_edges": 0,
       "watertight": "pass",
       "volume": 425088346.26473206,
       "area": 3969741.819417243,
       "volume_check": "fail",
-      "distance_check": "fail",
+      "distance_check": "not tested",
       "exact_check": "not tested",
-      "volume_off": 0.1060496992372615,
-      "area_off": 0.045804660035424744,
-      "distance_to_reference": {
-       "median": 0.0,
-       "p95": 0.0862519196623869,
-       "worst": 0.32244494768484727
-      },
-      "distance_from_reference": {
-       "median": 0.0,
-       "p95": 0.089558088294254,
-       "worst": 0.23504081055195683
-      },
-      "distance_worst": 0.32244494768484727
+      "volume_off": 0.10693316814087375,
+      "area_off": 0.03691338643521129
      },
      "gmsh2": {
       "opened": true,
@@ -1724,41 +1738,30 @@
        0
       ],
       "retried": false,
-      "seconds": 5.427128699997411,
-      "peak_mb": 57.29296875,
+      "seconds": 5.071576399997866,
+      "peak_mb": 57.32421875,
       "triangles": 11344,
       "open_edges": 0,
       "watertight": "pass",
       "volume": 425088346.26473206,
       "area": 3969741.819417243,
       "volume_check": "fail",
-      "distance_check": "fail",
+      "distance_check": "not tested",
       "exact_check": "not tested",
-      "volume_off": 0.1060496992372615,
-      "area_off": 0.045804660035424744,
-      "distance_to_reference": {
-       "median": 0.0,
-       "p95": 0.0862519196623869,
-       "worst": 0.32244494768484727
-      },
-      "distance_from_reference": {
-       "median": 0.0,
-       "p95": 0.089558088294254,
-       "worst": 0.23504081055195683
-      },
-      "distance_worst": 0.32244494768484727
+      "volume_off": 0.10693316814087375,
+      "area_off": 0.03691338643521129
      },
      "carried_over": [],
      "versus_gmsh": {
       "volume_off": "win",
-      "distance_worst": "win",
+      "distance_worst": "not tested",
       "triangles": "win",
       "seconds": "win",
       "peak_mb": "win"
      },
      "versus_gmsh2": {
       "volume_off": "win",
-      "distance_worst": "win",
+      "distance_worst": "not tested",
       "triangles": "win",
       "seconds": "win",
       "peak_mb": "win"
@@ -1773,29 +1776,18 @@
        0
       ],
       "retried": false,
-      "seconds": 0.47376860000076704,
-      "peak_mb": 40.10546875,
+      "seconds": 0.4450637999980245,
+      "peak_mb": 40.171875,
       "triangles": 4754,
       "open_edges": 0,
       "watertight": "pass",
       "volume": 424668355.50108224,
       "area": 3970934.19723092,
       "volume_check": "pass",
-      "distance_check": "fail",
+      "distance_check": "not tested",
       "exact_check": "not tested",
-      "volume_off": 0.00714410319213695,
-      "area_off": 0.015781759219966388,
-      "distance_to_reference": {
-       "median": 0.0,
-       "p95": 0.006247424671765887,
-       "worst": 0.009702420772119011
-      },
-      "distance_from_reference": {
-       "median": 0.0,
-       "p95": 0.006160573408170312,
-       "worst": 0.2987901063254234
-      },
-      "distance_worst": 0.2987901063254234
+      "volume_off": 0.00802669922124501,
+      "area_off": 0.006887814978220435
      },
      "gmsh": {
       "opened": true,
@@ -1805,29 +1797,18 @@
        0
       ],
       "retried": false,
-      "seconds": 9.900918100000126,
-      "peak_mb": 61.3984375,
+      "seconds": 9.589480099999491,
+      "peak_mb": 61.39453125,
       "triangles": 36276,
       "open_edges": 0,
       "watertight": "pass",
       "volume": 424740668.0860372,
       "area": 3971381.8502931325,
       "volume_check": "pass",
-      "distance_check": "pass",
+      "distance_check": "not tested",
       "exact_check": "not tested",
-      "volume_off": 0.02417333320277353,
-      "area_off": 0.004510295316183304,
-      "distance_to_reference": {
-       "median": 0.0,
-       "p95": 0.01988883718865023,
-       "worst": 0.05227981882903336
-      },
-      "distance_from_reference": {
-       "median": 0.0,
-       "p95": 0.020317291459688653,
-       "worst": 0.06587558039443364
-      },
-      "distance_worst": 0.06587558039443364
+      "volume_off": 0.02505607952045268,
+      "area_off": 0.004384651561511071
      },
      "gmsh2": {
       "opened": true,
@@ -1837,41 +1818,30 @@
        0
       ],
       "retried": false,
-      "seconds": 9.900918100000126,
-      "peak_mb": 61.3984375,
+      "seconds": 9.589480099999491,
+      "peak_mb": 61.39453125,
       "triangles": 36276,
       "open_edges": 0,
       "watertight": "pass",
       "volume": 424740668.0860372,
       "area": 3971381.8502931325,
       "volume_check": "pass",
-      "distance_check": "pass",
+      "distance_check": "not tested",
       "exact_check": "not tested",
-      "volume_off": 0.02417333320277353,
-      "area_off": 0.004510295316183304,
-      "distance_to_reference": {
-       "median": 0.0,
-       "p95": 0.01988883718865023,
-       "worst": 0.05227981882903336
-      },
-      "distance_from_reference": {
-       "median": 0.0,
-       "p95": 0.020317291459688653,
-       "worst": 0.06587558039443364
-      },
-      "distance_worst": 0.06587558039443364
+      "volume_off": 0.02505607952045268,
+      "area_off": 0.004384651561511071
      },
      "carried_over": [],
      "versus_gmsh": {
       "volume_off": "win",
-      "distance_worst": "loss",
+      "distance_worst": "not tested",
       "triangles": "win",
       "seconds": "win",
       "peak_mb": "win"
      },
      "versus_gmsh2": {
       "volume_off": "win",
-      "distance_worst": "loss",
+      "distance_worst": "not tested",
       "triangles": "win",
       "seconds": "win",
       "peak_mb": "win"
@@ -1886,29 +1856,18 @@
        0
       ],
       "retried": false,
-      "seconds": 0.7009305000028689,
-      "peak_mb": 45.87890625,
+      "seconds": 0.6675546000005852,
+      "peak_mb": 46.1875,
       "triangles": 18280,
       "open_edges": 0,
       "watertight": "pass",
       "volume": 424640541.20320743,
       "area": 3971154.076242775,
       "volume_check": "pass",
-      "distance_check": "fail",
+      "distance_check": "not tested",
       "exact_check": "not tested",
-      "volume_off": 0.0005939836467026854,
-      "area_off": 0.010245421920998442,
-      "distance_to_reference": {
-       "median": 0.0,
-       "p95": 0.0014974161848572659,
-       "worst": 0.005841568507491217
-      },
-      "distance_from_reference": {
-       "median": 0.0,
-       "p95": 0.0014583483507228374,
-       "worst": 0.3048333670951933
-      },
-      "distance_worst": 0.3048333670951933
+      "volume_off": 0.0014765218688455235,
+      "area_off": 0.0013509852027786323
      },
      "gmsh": {
       "opened": true,
@@ -1918,29 +1877,18 @@
        0
       ],
       "retried": false,
-      "seconds": 20.810173300000315,
-      "peak_mb": 85.4296875,
+      "seconds": 19.814358300001913,
+      "peak_mb": 85.41796875,
       "triangles": 171726,
       "open_edges": 0,
       "watertight": "pass",
       "volume": 424657245.1173973,
       "area": 3971857.166126911,
       "volume_check": "pass",
-      "distance_check": "pass",
+      "distance_check": "not tested",
       "exact_check": "not tested",
-      "volume_off": 0.004527666794586636,
-      "area_off": 0.007457689973262389,
-      "distance_to_reference": {
-       "median": 0.0,
-       "p95": 0.0031479062346719327,
-       "worst": 0.012237426109495637
-      },
-      "distance_from_reference": {
-       "median": 0.0,
-       "p95": 0.003126598091396202,
-       "worst": 0.008466339068912516
-      },
-      "distance_worst": 0.012237426109495637
+      "volume_off": 0.005410239732780584,
+      "area_off": 0.016353701444906922
      },
      "gmsh2": {
       "opened": true,
@@ -1950,41 +1898,30 @@
        0
       ],
       "retried": false,
-      "seconds": 20.810173300000315,
-      "peak_mb": 85.4296875,
+      "seconds": 19.814358300001913,
+      "peak_mb": 85.41796875,
       "triangles": 171726,
       "open_edges": 0,
       "watertight": "pass",
       "volume": 424657245.1173973,
       "area": 3971857.166126911,
       "volume_check": "pass",
-      "distance_check": "pass",
+      "distance_check": "not tested",
       "exact_check": "not tested",
-      "volume_off": 0.004527666794586636,
-      "area_off": 0.007457689973262389,
-      "distance_to_reference": {
-       "median": 0.0,
-       "p95": 0.0031479062346719327,
-       "worst": 0.012237426109495637
-      },
-      "distance_from_reference": {
-       "median": 0.0,
-       "p95": 0.003126598091396202,
-       "worst": 0.008466339068912516
-      },
-      "distance_worst": 0.012237426109495637
+      "volume_off": 0.005410239732780584,
+      "area_off": 0.016353701444906922
      },
      "carried_over": [],
      "versus_gmsh": {
       "volume_off": "tie",
-      "distance_worst": "loss",
+      "distance_worst": "not tested",
       "triangles": "win",
       "seconds": "win",
       "peak_mb": "win"
      },
      "versus_gmsh2": {
       "volume_off": "tie",
-      "distance_worst": "loss",
+      "distance_worst": "not tested",
       "triangles": "win",
       "seconds": "win",
       "peak_mb": "win"
@@ -2118,7 +2055,11 @@
       },
       "distance_worst": 0.18016057829847507
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "win",
       "distance_worst": "win",
@@ -2231,7 +2172,11 @@
       },
       "distance_worst": 0.040558251641971264
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "win",
       "distance_worst": "win",
@@ -2344,7 +2289,11 @@
       },
       "distance_worst": 0.006474708703089003
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "tie",
       "distance_worst": "tie",
@@ -2488,7 +2437,11 @@
       },
       "distance_worst": 0.19877305453970426
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "win",
       "distance_worst": "win",
@@ -2601,7 +2554,11 @@
       },
       "distance_worst": 0.03457751013646564
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "win",
       "distance_worst": "win",
@@ -2714,7 +2671,11 @@
       },
       "distance_worst": 0.004632493419596724
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "tie",
       "distance_worst": "tie",
@@ -2858,7 +2819,11 @@
       },
       "distance_worst": 0.10290068241486418
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "win",
       "distance_worst": "win",
@@ -2971,7 +2936,11 @@
       },
       "distance_worst": 0.018154865695489873
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "tie",
       "distance_worst": "win",
@@ -3084,7 +3053,11 @@
       },
       "distance_worst": 0.0034603371964221238
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "tie",
       "distance_worst": "tie",
@@ -3228,7 +3201,11 @@
       },
       "distance_worst": 0.26559058683340225
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "win",
       "distance_worst": "win",
@@ -3341,7 +3318,11 @@
       },
       "distance_worst": 0.045999078745343466
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "win",
       "distance_worst": "win",
@@ -3454,7 +3435,11 @@
       },
       "distance_worst": 0.006708085018266157
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "tie",
       "distance_worst": "tie",
@@ -3598,7 +3583,11 @@
       },
       "distance_worst": 0.3103133431417965
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "win",
       "distance_worst": "win",
@@ -3711,7 +3700,11 @@
       },
       "distance_worst": 0.1091233851109901
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "win",
       "distance_worst": "win",
@@ -3824,7 +3817,11 @@
       },
       "distance_worst": 0.010753635203838841
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "tie",
       "distance_worst": "tie",
@@ -3968,7 +3965,11 @@
       },
       "distance_worst": 0.45966785373947927
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "win",
       "distance_worst": "win",
@@ -4081,7 +4082,11 @@
       },
       "distance_worst": 0.09163117761961612
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "win",
       "distance_worst": "win",
@@ -4194,7 +4199,11 @@
       },
       "distance_worst": 0.01331236844036173
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "tie",
       "distance_worst": "tie",
@@ -4338,7 +4347,11 @@
       },
       "distance_worst": 0.22117800758283093
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "win",
       "distance_worst": "win",
@@ -4451,7 +4464,11 @@
       },
       "distance_worst": 0.04850135523229543
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "win",
       "distance_worst": "win",
@@ -4564,7 +4581,11 @@
       },
       "distance_worst": 0.007873638507478844
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "tie",
       "distance_worst": "tie",
@@ -4708,7 +4729,11 @@
       },
       "distance_worst": 0.05593707541075555
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "loss",
       "distance_worst": "win",
@@ -4821,7 +4846,11 @@
       },
       "distance_worst": 0.011865682522002426
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "tie",
       "distance_worst": "tie",
@@ -4934,7 +4963,11 @@
       },
       "distance_worst": 0.001972421379177236
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "tie",
       "distance_worst": "tie",
@@ -5078,7 +5111,11 @@
       },
       "distance_worst": 0.2603801630115408
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "win",
       "distance_worst": "win",
@@ -5191,7 +5228,11 @@
       },
       "distance_worst": 0.04828101444591367
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "win",
       "distance_worst": "win",
@@ -5304,7 +5345,11 @@
       },
       "distance_worst": 0.006665771731707976
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "tie",
       "distance_worst": "tie",
@@ -5448,7 +5493,11 @@
       },
       "distance_worst": 0.2651576342440068
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "tie",
       "distance_worst": "win",
@@ -5561,7 +5610,11 @@
       },
       "distance_worst": 0.07680224014655422
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "tie",
       "distance_worst": "win",
@@ -5674,7 +5727,11 @@
       },
       "distance_worst": 0.009438003941200706
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "tie",
       "distance_worst": "tie",
@@ -5818,7 +5875,11 @@
       },
       "distance_worst": 0.11926950803217545
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "win",
       "distance_worst": "win",
@@ -5931,7 +5992,11 @@
       },
       "distance_worst": 0.027538126653831853
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "tie",
       "distance_worst": "win",
@@ -6044,7 +6109,11 @@
       },
       "distance_worst": 0.00615713058317585
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "tie",
       "distance_worst": "tie",
@@ -6172,7 +6241,11 @@
       },
       "distance_worst": 0.4630648606552663
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "gmsh2",
+      "ours"
+     ],
      "versus_gmsh": {
       "volume_off": "not tested",
       "distance_worst": "not tested",
@@ -6269,7 +6342,11 @@
       },
       "distance_worst": 0.07405757557311776
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "gmsh2",
+      "ours"
+     ],
      "versus_gmsh": {
       "volume_off": "not tested",
       "distance_worst": "not tested",
@@ -6366,7 +6443,11 @@
       },
       "distance_worst": 0.009140032331594992
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "gmsh2",
+      "ours"
+     ],
      "versus_gmsh": {
       "volume_off": "not tested",
       "distance_worst": "not tested",
@@ -6510,7 +6591,11 @@
       },
       "distance_worst": 0.2218538056262584
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "win",
       "distance_worst": "win",
@@ -6623,7 +6708,11 @@
       },
       "distance_worst": 0.06179778481938807
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "win",
       "distance_worst": "win",
@@ -6736,7 +6825,11 @@
       },
       "distance_worst": 0.0075383173219532
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "tie",
       "distance_worst": "tie",
@@ -6880,7 +6973,11 @@
       },
       "distance_worst": 0.30695738142789664
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "win",
       "distance_worst": "win",
@@ -6993,7 +7090,11 @@
       },
       "distance_worst": 0.07343595481518933
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "win",
       "distance_worst": "win",
@@ -7106,7 +7207,11 @@
       },
       "distance_worst": 0.00911053687109515
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "win",
       "distance_worst": "tie",
@@ -7250,7 +7355,11 @@
       },
       "distance_worst": 0.09168288981510622
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "win",
       "distance_worst": "win",
@@ -7363,7 +7472,11 @@
       },
       "distance_worst": 0.018513396648659582
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "tie",
       "distance_worst": "win",
@@ -7476,7 +7589,11 @@
       },
       "distance_worst": 0.0028173604730453794
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "tie",
       "distance_worst": "tie",
@@ -7620,7 +7737,11 @@
       },
       "distance_worst": 0.2635508769536201
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "win",
       "distance_worst": "win",
@@ -7733,7 +7854,11 @@
       },
       "distance_worst": 0.05671799714398665
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "win",
       "distance_worst": "win",
@@ -7846,7 +7971,11 @@
       },
       "distance_worst": 0.009052490946789636
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "win",
       "distance_worst": "tie",
@@ -7990,7 +8119,11 @@
       },
       "distance_worst": 0.13159265637169165
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "win",
       "distance_worst": "win",
@@ -8103,7 +8236,11 @@
       },
       "distance_worst": 0.021062982088906314
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "win",
       "distance_worst": "win",
@@ -8216,7 +8353,11 @@
       },
       "distance_worst": 0.0036521502215718627
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "tie",
       "distance_worst": "tie",
@@ -8360,7 +8501,11 @@
       },
       "distance_worst": 0.1744257788853764
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "win",
       "distance_worst": "win",
@@ -8473,7 +8618,11 @@
       },
       "distance_worst": 0.03826215687256725
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "win",
       "distance_worst": "win",
@@ -8586,7 +8735,11 @@
       },
       "distance_worst": 0.00720486089281965
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "tie",
       "distance_worst": "tie",
@@ -8730,7 +8883,11 @@
       },
       "distance_worst": 0.8335937969845891
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "win",
       "distance_worst": "win",
@@ -8843,7 +9000,11 @@
       },
       "distance_worst": 0.3426901435677666
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "win",
       "distance_worst": "win",
@@ -8956,7 +9117,11 @@
       },
       "distance_worst": 0.1058646140492617
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "win",
       "distance_worst": "win",
@@ -9100,7 +9265,11 @@
       },
       "distance_worst": 0.3198902892869658
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "win",
       "distance_worst": "win",
@@ -9213,7 +9382,11 @@
       },
       "distance_worst": 0.07608842200444031
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "win",
       "distance_worst": "win",
@@ -9326,7 +9499,11 @@
       },
       "distance_worst": 0.007213545873685858
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "tie",
       "distance_worst": "tie",
@@ -9470,7 +9647,11 @@
       },
       "distance_worst": 0.3548727598263931
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "win",
       "distance_worst": "win",
@@ -9583,7 +9764,11 @@
       },
       "distance_worst": 0.055319770611024346
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "win",
       "distance_worst": "win",
@@ -9696,7 +9881,11 @@
       },
       "distance_worst": 0.008306300588230847
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "tie",
       "distance_worst": "tie",
@@ -9840,7 +10029,11 @@
       },
       "distance_worst": 0.04845072672533531
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "win",
       "distance_worst": "win",
@@ -9953,7 +10146,11 @@
       },
       "distance_worst": 0.009943913300356887
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "tie",
       "distance_worst": "tie",
@@ -10066,7 +10263,11 @@
       },
       "distance_worst": 0.001656002488155852
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "tie",
       "distance_worst": "tie",
@@ -10210,7 +10411,11 @@
       },
       "distance_worst": 0.27075555579544
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "win",
       "distance_worst": "win",
@@ -10323,7 +10528,11 @@
       },
       "distance_worst": 0.03870260879715834
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "win",
       "distance_worst": "win",
@@ -10436,7 +10645,11 @@
       },
       "distance_worst": 0.007007295823426857
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "win",
       "distance_worst": "tie",
@@ -10580,7 +10793,11 @@
       },
       "distance_worst": 0.21311759939108826
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "win",
       "distance_worst": "win",
@@ -10693,7 +10910,11 @@
       },
       "distance_worst": 0.03527047081141952
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "win",
       "distance_worst": "win",
@@ -10806,7 +11027,11 @@
       },
       "distance_worst": 0.004981604312275679
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "tie",
       "distance_worst": "tie",
@@ -10934,7 +11159,11 @@
       },
       "distance_worst": 0.29660522685552276
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "gmsh2",
+      "ours"
+     ],
      "versus_gmsh": {
       "volume_off": "not tested",
       "distance_worst": "not tested",
@@ -11031,7 +11260,11 @@
       },
       "distance_worst": 0.07667433718632317
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "gmsh2",
+      "ours"
+     ],
      "versus_gmsh": {
       "volume_off": "not tested",
       "distance_worst": "not tested",
@@ -11128,7 +11361,11 @@
       },
       "distance_worst": 0.012572124736641311
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "gmsh2",
+      "ours"
+     ],
      "versus_gmsh": {
       "volume_off": "not tested",
       "distance_worst": "not tested",
@@ -11272,7 +11509,11 @@
       },
       "distance_worst": 0.35877258002188683
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "win",
       "distance_worst": "win",
@@ -11385,7 +11626,11 @@
       },
       "distance_worst": 0.051993602921027754
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "win",
       "distance_worst": "win",
@@ -11498,7 +11743,11 @@
       },
       "distance_worst": 0.008374670107098298
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "win",
       "distance_worst": "tie",
@@ -11642,7 +11891,11 @@
       },
       "distance_worst": 0.3301880806077829
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "win",
       "distance_worst": "win",
@@ -11755,7 +12008,11 @@
       },
       "distance_worst": 0.09938857355463898
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "win",
       "distance_worst": "win",
@@ -11868,7 +12125,11 @@
       },
       "distance_worst": 0.009526735760097086
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "win",
       "distance_worst": "tie",
@@ -11996,7 +12257,11 @@
       },
       "distance_worst": 0.4578061619684488
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "gmsh2",
+      "ours"
+     ],
      "versus_gmsh": {
       "volume_off": "not tested",
       "distance_worst": "not tested",
@@ -12093,7 +12358,11 @@
       },
       "distance_worst": 0.0720877861693692
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "gmsh2",
+      "ours"
+     ],
      "versus_gmsh": {
       "volume_off": "not tested",
       "distance_worst": "not tested",
@@ -12190,7 +12459,11 @@
       },
       "distance_worst": 0.012187491152331864
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "gmsh2",
+      "ours"
+     ],
      "versus_gmsh": {
       "volume_off": "not tested",
       "distance_worst": "not tested",
@@ -12334,7 +12607,11 @@
       },
       "distance_worst": 0.2748168239504728
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "win",
       "distance_worst": "win",
@@ -12447,7 +12724,11 @@
       },
       "distance_worst": 0.0667052275250358
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "win",
       "distance_worst": "win",
@@ -12560,7 +12841,11 @@
       },
       "distance_worst": 0.008040458044175752
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "win",
       "distance_worst": "tie",
@@ -12704,7 +12989,11 @@
       },
       "distance_worst": 0.2951142233446567
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "win",
       "distance_worst": "win",
@@ -12817,7 +13106,11 @@
       },
       "distance_worst": 0.04194865132445664
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "win",
       "distance_worst": "win",
@@ -12930,7 +13223,11 @@
       },
       "distance_worst": 0.008381699302235245
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "win",
       "distance_worst": "tie",
@@ -13074,7 +13371,11 @@
       },
       "distance_worst": 0.17103726050560245
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "win",
       "distance_worst": "win",
@@ -13187,7 +13488,11 @@
       },
       "distance_worst": 0.05012400787893231
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "win",
       "distance_worst": "win",
@@ -13300,7 +13605,11 @@
       },
       "distance_worst": 0.008411704346191708
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "tie",
       "distance_worst": "tie",
@@ -13444,7 +13753,11 @@
       },
       "distance_worst": 0.2160301953631105
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "win",
       "distance_worst": "win",
@@ -13557,7 +13870,11 @@
       },
       "distance_worst": 0.0557610718426415
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "win",
       "distance_worst": "win",
@@ -13670,7 +13987,11 @@
       },
       "distance_worst": 0.011304840060178097
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "tie",
       "distance_worst": "win",
@@ -13809,7 +14130,11 @@
       },
       "distance_worst": 0.3912146826646141
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "not tested",
       "distance_worst": "win",
@@ -13916,7 +14241,11 @@
       },
       "distance_worst": 0.08142109129104937
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "not tested",
       "distance_worst": "win",
@@ -14023,7 +14352,11 @@
       },
       "distance_worst": 0.012128183212183159
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "not tested",
       "distance_worst": "tie",
@@ -14167,7 +14500,11 @@
       },
       "distance_worst": 0.13168987430607432
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "win",
       "distance_worst": "win",
@@ -14280,7 +14617,11 @@
       },
       "distance_worst": 0.024848407395552885
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "win",
       "distance_worst": "win",
@@ -14393,7 +14734,11 @@
       },
       "distance_worst": 0.003594671145077915
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "tie",
       "distance_worst": "tie",
@@ -14537,7 +14882,11 @@
       },
       "distance_worst": 0.2749278606220306
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "win",
       "distance_worst": "win",
@@ -14650,7 +14999,11 @@
       },
       "distance_worst": 0.07317308495167335
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "win",
       "distance_worst": "win",
@@ -14763,7 +15116,11 @@
       },
       "distance_worst": 0.007683159839671026
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "tie",
       "distance_worst": "tie",
@@ -14907,7 +15264,11 @@
       },
       "distance_worst": 0.2686563423343414
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "win",
       "distance_worst": "win",
@@ -15020,7 +15381,11 @@
       },
       "distance_worst": 0.06736703106596101
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "win",
       "distance_worst": "win",
@@ -15133,7 +15498,11 @@
       },
       "distance_worst": 0.008318619634263712
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "tie",
       "distance_worst": "tie",
@@ -15277,7 +15646,11 @@
       },
       "distance_worst": 0.10484629969340477
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "win",
       "distance_worst": "win",
@@ -15390,7 +15763,11 @@
       },
       "distance_worst": 0.010743524474012773
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "tie",
       "distance_worst": "tie",
@@ -15503,7 +15880,11 @@
       },
       "distance_worst": 0.0018268335594441927
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "tie",
       "distance_worst": "tie",
@@ -15647,7 +16028,11 @@
       },
       "distance_worst": 0.24806557273573407
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "win",
       "distance_worst": "win",
@@ -15760,7 +16145,11 @@
       },
       "distance_worst": 0.05716480947259296
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "win",
       "distance_worst": "win",
@@ -15873,7 +16262,11 @@
       },
       "distance_worst": 0.011077275056217514
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "win",
       "distance_worst": "tie",
@@ -16017,7 +16410,11 @@
       },
       "distance_worst": 0.15221167755075649
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "win",
       "distance_worst": "win",
@@ -16130,7 +16527,11 @@
       },
       "distance_worst": 0.04155204700737886
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "win",
       "distance_worst": "win",
@@ -16243,7 +16644,11 @@
       },
       "distance_worst": 0.00937369656990018
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "tie",
       "distance_worst": "tie",
@@ -16371,7 +16776,11 @@
       },
       "distance_worst": 0.24953602948051215
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "gmsh2",
+      "ours"
+     ],
      "versus_gmsh": {
       "volume_off": "not tested",
       "distance_worst": "not tested",
@@ -16468,7 +16877,11 @@
       },
       "distance_worst": 0.04704349063542536
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "gmsh2",
+      "ours"
+     ],
      "versus_gmsh": {
       "volume_off": "not tested",
       "distance_worst": "not tested",
@@ -16565,7 +16978,11 @@
       },
       "distance_worst": 0.008568566054439583
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "gmsh2",
+      "ours"
+     ],
      "versus_gmsh": {
       "volume_off": "not tested",
       "distance_worst": "not tested",
@@ -16709,7 +17126,11 @@
       },
       "distance_worst": 0.19443327117362633
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "win",
       "distance_worst": "win",
@@ -16822,7 +17243,11 @@
       },
       "distance_worst": 0.04034620095548965
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "win",
       "distance_worst": "win",
@@ -16935,7 +17360,11 @@
       },
       "distance_worst": 0.006427554825208703
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "tie",
       "distance_worst": "tie",
@@ -17079,7 +17508,11 @@
       },
       "distance_worst": 0.38659076510279355
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "win",
       "distance_worst": "win",
@@ -17192,7 +17625,11 @@
       },
       "distance_worst": 0.08827722795053561
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "win",
       "distance_worst": "win",
@@ -17305,7 +17742,11 @@
       },
       "distance_worst": 0.007847605967013525
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "win",
       "distance_worst": "tie",
@@ -17449,7 +17890,11 @@
       },
       "distance_worst": 0.17083932057288423
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "win",
       "distance_worst": "win",
@@ -17562,7 +18007,11 @@
       },
       "distance_worst": 0.02697864202796283
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "win",
       "distance_worst": "win",
@@ -17675,7 +18124,11 @@
       },
       "distance_worst": 0.004072117937273101
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "tie",
       "distance_worst": "tie",
@@ -17819,7 +18272,11 @@
       },
       "distance_worst": 0.19046784407633455
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "win",
       "distance_worst": "win",
@@ -17932,7 +18389,11 @@
       },
       "distance_worst": 0.03237673042746043
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "win",
       "distance_worst": "win",
@@ -18045,7 +18506,11 @@
       },
       "distance_worst": 0.004671732248833145
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "tie",
       "distance_worst": "tie",
@@ -18189,7 +18654,11 @@
       },
       "distance_worst": 0.08805532670912176
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "win",
       "distance_worst": "win",
@@ -18302,7 +18771,11 @@
       },
       "distance_worst": 0.017998342150627865
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "tie",
       "distance_worst": "win",
@@ -18415,7 +18888,11 @@
       },
       "distance_worst": 0.0023640096424102893
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "tie",
       "distance_worst": "tie",
@@ -18559,7 +19036,11 @@
       },
       "distance_worst": 0.18616552851587564
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "win",
       "distance_worst": "win",
@@ -18672,7 +19153,11 @@
       },
       "distance_worst": 0.03839681563141011
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "win",
       "distance_worst": "win",
@@ -18785,7 +19270,11 @@
       },
       "distance_worst": 0.007417954214841078
      },
-     "carried_over": [],
+     "carried_over": [
+      "gmsh",
+      "ours",
+      "gmsh2"
+     ],
      "versus_gmsh": {
       "volume_off": "tie",
       "distance_worst": "tie",

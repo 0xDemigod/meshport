@@ -281,7 +281,7 @@ def main() -> int:
     rows, control_rows = [], None
     for name, src, exact, kept_in in parts:
         ref = reference(corpus, src.stem, src, kept_in)
-        # Is the reference sound? Two controls on it, each counted apart when it fails:
+        # Is the reference sound? Two controls on it, each counted apart when it fails, and what was found by hand:
         # - A part made from a recipe comes with the volume of the model its file was written from. Where
         #   the kernel reads another volume back from the file (it does not always read its own files as it
         #   wrote them), its figures and its fine mesh are no reference: the model's volume is the one to
@@ -289,7 +289,13 @@ def main() -> int:
         #   where the kernel has its own model wrong, one counted without it, "grid": truth.json says how.)
         # - Where the kernel's own fine mesh misses the volume mark against the kernel's own volume (free-form
         #   parts, whose volume the kernel only estimates), no mesh can be judged by that volume: not tested.
-        if exact and exact.get("truth") in ("kernel", "grid") and ref.get("kernel_volume")                 and abs(ref["kernel_volume"] - exact["volume_mm3"]) / exact["volume_mm3"] * 100 > MODEL_MARK:
+        # - A part whose truth.json entry says its reference is unsound, with the evidence: the kernel reads
+        #   the volume back but has a face of its own file wrong (more surface than the file gives it), so
+        #   its fine mesh is no surface to hold a mesh against. Held to the model's volume, surface unmeasured.
+        if exact and exact.get("reference") == "unsound" and exact.get("volume_mm3"):
+            ref = {**ref, "volume": exact["volume_mm3"], "area": exact.get("area_mm2"), "surface": None,
+                   "unsound": "the part's truth says so: " + str(exact.get("evidence", "no evidence given"))}
+        elif exact and exact.get("truth") in ("kernel", "grid") and ref.get("kernel_volume")                 and abs(ref["kernel_volume"] - exact["volume_mm3"]) / exact["volume_mm3"] * 100 > MODEL_MARK:
             ref = {**ref, "volume": exact["volume_mm3"], "area": exact.get("area_mm2"), "surface": None,
                    "unsound": "the kernel reads %.1f%% another volume back than the model's" % (
                        abs(ref["kernel_volume"] - exact["volume_mm3"]) / exact["volume_mm3"] * 100)}
@@ -299,7 +305,8 @@ def main() -> int:
         if ref.get("unsound"):
             print(f"     {name}: reference unsound ({ref['unsound']})", flush=True)
         row = {"part": name, "file": src.relative_to(corpus).as_posix(), "bytes": src.stat().st_size,
-               "exact": exact and {k: exact.get(k) for k in ("truth", "volume_mm3", "area_mm2", "unit", "source") if k in exact},
+               "exact": exact and {k: exact.get(k) for k in ("truth", "volume_mm3", "area_mm2", "unit", "source", "reference", "evidence")
+                                   if k in exact},
                "reference": {k: v for k, v in ref.items() if k not in ("surface", "points")}, "details": {}}
         if control_rows is None and exact and ref["surface"] is not None:
             control_rows = controls(load_stl(kept_in / f"{src.stem}.stl"))
