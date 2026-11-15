@@ -88,7 +88,22 @@ class StepWriter:
         return self.add(f"ADVANCED_FACE('',({','.join(bounds)}),{surface},{'.T.' if same else '.F.'})")
 
     def solid(self, faces) -> str:
-        return self.add(f"MANIFOLD_SOLID_BREP('',{self.add(f'CLOSED_SHELL({chr(39)}{chr(39)},({chr(44).join(faces)}))')})")
+        shell = self.add(f"CLOSED_SHELL('',({','.join(faces)}))")
+        return shell if self.shells_only else self.add(f"MANIFOLD_SOLID_BREP('',{shell})")
+
+    shells_only = False  # (while a solid with voids is being put together: solid() gives the shell alone)
+
+    def hollow(self, outer, *voids) -> str:
+        """A solid with voids; outer and each void is a function that makes a solid with this writer.
+        A void's shell is written as its own solid's would be, its faces looking out of the void, and
+        turned inside out by an oriented shell, as the standard has it."""
+        self.shells_only = True
+        try:
+            shell = outer(self)
+            inner = [self.add(f"ORIENTED_CLOSED_SHELL('',*,{make(self)},.F.)") for make in voids]
+        finally:
+            self.shells_only = False
+        return self.add(f"BREP_WITH_VOIDS('',{shell},({','.join(inner)}))")
 
     def sheet(self, faces) -> str:
         shell = self.add(f"OPEN_SHELL('',({','.join(faces)}))")
@@ -152,47 +167,144 @@ def box(w: StepWriter, a: float, b: float, c: float, origin=(0.0, 0.0, 0.0)) -> 
     return w.solid(faces)
 
 
-def cylinder(w: StepWriter, r: float, h: float, seam: bool = True, offset: float = 0.0, pieces: bool = False) -> str:
+def cylinder(w: StepWriter, r: float, h: float, seam: bool = True, offset: float = 0.0, pieces: bool = False,
+             origin=(0.0, 0.0, 0.0)) -> str:
     """seam: the side is one loop that runs up and down a seam (as most systems write it), or else
     two loops, the bottom and the top circle. offset: the side is given as a surface that far off a
     thinner cylinder. pieces: the two circles are given as composite curves."""
-    a, b = w.vertex((r, 0, 0)), w.vertex((r, 0, h))
+    ox, oy, oz = origin
+    low, high = (ox + r, oy, oz), (ox + r, oy, oz + h)
+    a, b = w.vertex(low), w.vertex(high)
     circle = w.arcs if pieces else w.circle
-    bottom, top = circle(a, a, w.placement(), r), circle(b, b, w.placement((0, 0, h)), r)
-    side = w.add(f"CYLINDRICAL_SURFACE('',{w.placement()},{num(r - offset)})")
+    bottom, top = circle(a, a, w.placement(origin), r), circle(b, b, w.placement((ox, oy, oz + h)), r)
+    side = w.add(f"CYLINDRICAL_SURFACE('',{w.placement(origin)},{num(r - offset)})")
     if offset:
         side = w.add(f"OFFSET_SURFACE('',{side},{num(offset)},.F.)")
     if seam:
-        line = w.line(a, b, (r, 0, 0), (r, 0, h))
+        line = w.line(a, b, low, high)
         wall = w.face(side, [[(bottom, True), (line, True), (top, False), (line, False)]])
     else:
         wall = w.face(side, [[(bottom, True)], [(top, False)]])
-    floor = w.face(w.add(f"PLANE('',{w.placement((0, 0, 0), (0, 0, -1))})"), [[(bottom, False)]])
-    roof = w.face(w.add(f"PLANE('',{w.placement((0, 0, h))})"), [[(top, True)]])
+    floor = w.face(w.add(f"PLANE('',{w.placement(origin, (0, 0, -1))})"), [[(bottom, False)]])
+    roof = w.face(w.add(f"PLANE('',{w.placement((ox, oy, oz + h))})"), [[(top, True)]])
     return w.solid([wall, floor, roof])
 
 
-def sphere(w: StepWriter, r: float) -> str:
-    surface = w.add(f"SPHERICAL_SURFACE('',{w.placement()},{num(r)})")
-    return w.solid([w.face(surface, [], points=[w.vertex((0, 0, -r))])])
+def sphere(w: StepWriter, r: float, origin=(0.0, 0.0, 0.0)) -> str:
+    surface = w.add(f"SPHERICAL_SURFACE('',{w.placement(origin)},{num(r)})")
+    return w.solid([w.face(surface, [], points=[w.vertex((origin[0], origin[1], origin[2] - r))])])
 
 
-def cone(w: StepWriter, r: float, h: float) -> str:
-    """A cone standing on its base, its side one face around the base circle up to the tip."""
-    a, tip = w.vertex((r, 0, 0)), w.vertex((0, 0, h))
-    base = w.circle(a, a, w.placement(), r)
-    side = w.add(f"CONICAL_SURFACE('',{w.placement((0, 0, h), (0, 0, -1))},0.,{num(math.atan2(r, h))})")
+def cone(w: StepWriter, r: float, h: float, origin=(0.0, 0.0, 0.0), tip: str = "point") -> str:
+    """A cone standing on its base, its side one face around the base circle up to the tip. tip: the
+    tip is a bound of its own that is one point ("point"), is reached up a seam and straight back down
+    it ("seam", as CAD kernels write it), or is not said at all ("bare")."""
+    ox, oy, oz = origin
+    a, top = w.vertex((ox + r, oy, oz)), w.vertex((ox, oy, oz + h))
+    base = w.circle(a, a, w.placement(origin), r)
+    side = w.add(f"CONICAL_SURFACE('',{w.placement((ox, oy, oz + h), (0, 0, -1))},0.,{num(math.atan2(r, h))})")
     # seen from outside the base circle runs clockwise about the cone's own axis, which points down
-    wall = w.face(side, [[(base, True)]], points=[tip])
-    floor = w.face(w.add(f"PLANE('',{w.placement((0, 0, 0), (0, 0, -1))})"), [[(base, False)]])
+    if tip == "seam":
+        up = w.line(a, top, (ox + r, oy, oz), (ox, oy, oz + h))
+        wall = w.face(side, [[(base, True), (up, True), (up, False)]])
+    else:
+        wall = w.face(side, [[(base, True)]], points=[top] if tip == "point" else [])
+    floor = w.face(w.add(f"PLANE('',{w.placement(origin, (0, 0, -1))})"), [[(base, False)]])
     return w.solid([wall, floor])
 
 
-def torus(w: StepWriter, major: float, minor: float) -> str:
-    a = w.vertex((major + minor, 0, 0))
-    around = w.circle(a, a, w.placement(), major + minor)
-    tube = w.circle(a, a, w.placement((major, 0, 0), (0, -1, 0)), minor)
-    surface = w.add(f"TOROIDAL_SURFACE('',{w.placement()},{num(major)},{num(minor)})")
+def bicone(w: StepWriter, r: float, low: float, high: float, origin=(0.0, 0.0, 0.0), both: bool = True) -> str:
+    """Two cones base to base, their tips low below and high above the origin: one surface, a bent
+    line turned about the axis, that shrinks to a point at either end. Each half is a face around
+    the middle circle, and nothing but the way that circle runs says which tip the face goes to.
+    both: the two cones, or else the lower one alone, closed by a disc."""
+    ox, oy, oz = origin
+    a = w.vertex((ox + r, oy, oz))
+    middle = w.circle(a, a, w.placement(origin), r)
+    points = ",".join(w.point(p) for p in ((ox, oy, oz - low), (ox + r, oy, oz), (ox, oy, oz + high)))
+    bent = w.add(f"B_SPLINE_CURVE_WITH_KNOTS('',1,({points}),.UNSPECIFIED.,.F.,.F.,(2,1,2),(0.,1.,2.),.UNSPECIFIED.)")
+    axis = w.add(f"AXIS1_PLACEMENT('',{w.point(origin)},{w.direction((0, 0, 1))})")
+    surface = w.add(f"SURFACE_OF_REVOLUTION('',{bent},{axis})")
+    lower = w.face(surface, [[(middle, False)]])
+    if both:
+        return w.solid([w.face(surface, [[(middle, True)]]), lower])
+    return w.solid([lower, w.face(w.add(f"PLANE('',{w.placement(origin)})"), [[(middle, True)]])])
+
+
+def windowed_torus(w: StepWriter, major: float, minor: float, u1: float, u2: float, reach: float, other_way: bool = False) -> str:
+    """A torus with a pocket cut into its outside, between the angles u1 and u2 about the axis:
+    everything there that lies further from the axis than the two circles the tube angle reach
+    above and below the middle. The torus face is the whole torus less a hole that sits on its seam
+    (the outer middle circle): one loop, along both seams there and back and around the hole. The
+    seams can be walked either way round: as most systems write it, or other_way, when the hole's
+    edges lie outside the rectangle the seams make in the torus's own parameters.
+
+    The pocket is flat sides at u1 and u2 and a piece of a cylinder; windowed_torus_volume() has
+    its formula."""
+    c, s = math.cos(reach), math.sin(reach)
+    far, high = major + minor * c, minor * s
+
+    def at(u, radius, z):
+        return (radius * math.cos(u), radius * math.sin(u), z)
+
+    x = w.vertex((major + minor, 0, 0))
+    p1, p2 = w.vertex(at(u1, major + minor, 0)), w.vertex(at(u2, major + minor, 0))
+    low1, top1, low2, top2 = (w.vertex(at(u, far, z)) for u in (u1, u2) for z in (-high, high))
+    middle = w.placement()
+    eq1 = w.circle(x, p1, middle, major + minor)
+    eq2 = w.circle(p2, x, middle, major + minor)
+    tube = w.circle(x, x, w.placement((major, 0, 0), (0, -1, 0)), minor)
+
+    def across(u):  # the tube's own circle at the angle u, running upward on the outside
+        return w.placement(at(u, major, 0), (math.sin(u), -math.cos(u), 0), (math.cos(u), math.sin(u), 0))
+
+    t1a, t1b = w.circle(low1, p1, across(u1), minor), w.circle(p1, top1, across(u1), minor)
+    t2a, t2b = w.circle(low2, p2, across(u2), minor), w.circle(p2, top2, across(u2), minor)
+    a_top = w.circle(top1, top2, w.placement((0, 0, high)), far)
+    a_low = w.circle(low1, low2, w.placement((0, 0, -high)), far)
+    l1, l2 = w.line(low1, top1, at(u1, far, -high), at(u1, far, high)), w.line(low2, top2, at(u2, far, -high), at(u2, far, high))
+    upper = [(eq1, True), (t1b, True), (a_top, True), (t2b, False), (eq2, True)]      # along the seam, around the hole's upper half
+    lower = [(eq2, False), (t2a, False), (a_low, False), (t1a, True), (eq1, False)]   # back along it, around the lower half
+    loop = [(tube, True), *upper, (tube, False), *lower] if other_way else [*upper, (tube, True), *lower, (tube, False)]
+    skin = w.face(w.add(f"TOROIDAL_SURFACE('',{middle},{num(major)},{num(minor)})"), [loop])
+    back = w.face(w.add(f"CYLINDRICAL_SURFACE('',{middle},{num(far)})"), [[(a_low, True), (l2, True), (a_top, False), (l1, False)]])
+    side1 = w.face(w.add(f"PLANE('',{w.placement(at(u1, major, 0), (-math.sin(u1), math.cos(u1), 0), (math.cos(u1), math.sin(u1), 0))})"),
+                   [[(l1, True), (t1b, False), (t1a, False)]])
+    side2 = w.face(w.add(f"PLANE('',{w.placement(at(u2, major, 0), (math.sin(u2), -math.cos(u2), 0), (math.cos(u2), math.sin(u2), 0))})"),
+                   [[(l2, False), (t2a, True), (t2b, True)]])
+    return w.solid([skin, back, side1, side2])
+
+
+def windowed_torus_volume(major: float, minor: float, u1: float, u2: float, reach: float) -> float:
+    """The torus less its pocket. By Pappus the pocket is the angle it spans, times the piece of the
+    tube's disc beyond the chord (r^2 (b - sin b cos b)), times how far that piece's middle is from
+    the axis (R + 4 r sin^3 b / (3 (2 b - sin 2 b)))."""
+    piece = minor * minor * (reach - math.sin(reach) * math.cos(reach))
+    out = major + 4 * minor * math.sin(reach) ** 3 / (3 * (2 * reach - math.sin(2 * reach)))
+    return 2 * math.pi ** 2 * major * minor * minor - (u2 - u1) * out * piece
+
+
+def half_ring(w: StepWriter, major: float, minor: float, origin=(0.0, 0.0, 0.0)) -> str:
+    """The outer half of a ring: what of a torus lies further from its axis than the middle of its
+    tube, closed by a cylinder. The torus face is a band between two circles with no seam, and only
+    the way the circles run says that it is the outer half and not the inner one. By Pappus its
+    volume is pi^2 r^2 R + 4/3 pi r^3 (the inner half: minus)."""
+    ox, oy, oz = origin
+    top, bottom = w.vertex((ox + major, oy, oz + minor)), w.vertex((ox + major, oy, oz - minor))
+    c_top = w.circle(top, top, w.placement((ox, oy, oz + minor)), major)
+    c_bottom = w.circle(bottom, bottom, w.placement((ox, oy, oz - minor)), major)
+    band = w.face(w.add(f"TOROIDAL_SURFACE('',{w.placement(origin)},{num(major)},{num(minor)})"), [[(c_bottom, True)], [(c_top, False)]])
+    # the cylinder's own normal looks away from the axis, into the solid: the face looks the other way
+    inside = w.face(w.add(f"CYLINDRICAL_SURFACE('',{w.placement(origin)},{num(major)})"), [[(c_bottom, False)], [(c_top, True)]], same=False)
+    return w.solid([band, inside])
+
+
+def torus(w: StepWriter, major: float, minor: float, origin=(0.0, 0.0, 0.0)) -> str:
+    ox, oy, oz = origin
+    a = w.vertex((ox + major + minor, oy, oz))
+    around = w.circle(a, a, w.placement(origin), major + minor)
+    tube = w.circle(a, a, w.placement((ox + major, oy, oz), (0, -1, 0)), minor)
+    surface = w.add(f"TOROIDAL_SURFACE('',{w.placement(origin)},{num(major)},{num(minor)})")
     return w.solid([w.face(surface, [[(around, True), (tube, True), (around, False), (tube, False)]])])
 
 

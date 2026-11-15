@@ -33,10 +33,11 @@ CHUNK = 1 << 14        # edges measured in one go: more at once only takes more 
 
 
 class _Loop:
-    __slots__ = ("gid", "uv", "wind", "xyz")
+    __slots__ = ("gid", "parts", "uv", "wind", "xyz")
 
-    def __init__(self, uv, gid, xyz, wind=(0, 0)):
+    def __init__(self, uv, gid, xyz, wind=(0, 0), parts=()):
         self.uv, self.gid, self.xyz, self.wind = uv, gid, xyz, wind
+        self.parts = parts  # where each of its edges starts in uv, when it was laid out edge by edge
 
 
 def _cross(o, a, b):
@@ -454,18 +455,23 @@ class Mesher:
         if s.kind == "sphere":
             self._sphere(s, flip, same, loops)
             return
-        made = [lp for lp in (self._laid(s, segs) for segs in loops) if lp is not None]
+        made = []
+        for segs in loops:
+            lp = self._laid(s, segs)
+            if lp is not None and lp.wind == (0, 0) and _overlaps(lp.uv, s.period, [g for g, _ in segs]):
+                lp = self._refolded(s, lp)
+                if lp is None:
+                    raise MeshportError(f"A face of this {self.kind} file is cut open along its {s.kind}'s seam and yet runs on past "
+                                        "it, over itself: meshport can't lay that out")
+            if lp is not None:
+                made.append(lp)
         closed = [lp for lp in made if lp.wind == (0, 0)]
-        for lp, segs in zip(made, [segs for segs in loops if segs]):
-            if lp.wind == (0, 0) and _overlaps(lp.uv, s.period, [g for g, _ in segs]):
-                raise MeshportError(f"A face of this {self.kind} file is cut open along its {s.kind}'s seam and yet runs on past it, "
-                                    "over itself: meshport can't lay that out")
         winding = [lp for lp in made if lp.wind != (0, 0)]
         if winding:
             axes = {0 if lp.wind[1] == 0 else 1 for lp in winding}
             if len(axes) != 1 or any(abs(lp.wind[0]) + abs(lp.wind[1]) != 1 for lp in winding):
                 raise MeshportError(f"A face of this {self.kind} file winds around its {s.kind} in a way meshport can't lay out")
-            outer = self._band(s, axes.pop(), winding, loose, flip)
+            outer = self._band(s, axes.pop(), winding, loose, not same)
         elif closed:
             outer = closed.pop(int(np.argmax([abs(_area(lp.uv)) for lp in closed])))
         elif s.full:
@@ -603,9 +609,11 @@ class Mesher:
             gids.append(gid)
             xyzs.append(xyz)
 
+        parts = []
         for i, piece in enumerate(pieces):
             if i:
                 self._join(s, pieces[i - 1], piece, emit)
+            parts.append(sum(len(uv) for uv in uvs))
             emit(piece[0][:-1], piece[1][:-1], piece[2][:-1])
         first, last = pieces[0], pieces[-1]
         start, end = first[0][0], last[0][-1]
@@ -619,7 +627,7 @@ class Mesher:
             if abs(end[c] - start[c]) > 1e-9 * s.span[c]:
                 emit(end[None], last[1][-1:], last[2][-1:])
                 self._pole_run(s, c, end, start, last[1][-1], last[2][-1], emit)
-        return _Loop(np.concatenate(uvs), np.concatenate(gids), np.concatenate(xyzs), tuple(wind))
+        return _Loop(np.concatenate(uvs), np.concatenate(gids), np.concatenate(xyzs), tuple(wind), tuple(parts))
 
     def _laid(self, s, segs) -> _Loop | None:
         """One loop laid out. Where it runs over a pole, its two sides may lie half a turn apart, and
@@ -633,6 +641,70 @@ class Mesher:
                 loop = again
         self._bias = 0
         return loop
+
+    def _refolded(self, s, lp: _Loop) -> _Loop | None:
+        """A loop that lies over itself, laid out again so that it doesn't; None when that can't be done.
+
+        On a surface closed both ways (a torus) a face that is the whole surface less a hole on a seam
+        is one loop: along both seams, there and back, and around the hole. The seams make a rectangle
+        one period wide and one high, and a file may walk it either way round. One way the hole's
+        edges notch the rectangle, and the face is what is inside the outline. The other way they
+        bulge out of it, and the face, which lies to the left of its loop as ever, is everything but
+        the bulges: the same face. Here the second is turned into the first. Every stretch of seam
+        takes the place of its other walk, one period over, which turns the rectangle round; every
+        run of other edges is moved by whole periods to where it bulges into the rectangle; and the
+        pieces are joined again, each starting where another ends."""
+        period = np.array([p or 0.0 for p in s.period])
+        if not lp.parts or not period.all() or s.poles:
+            return None
+        n = len(lp.uv)
+        pieces = []
+        for a, b in zip(lp.parts, [*lp.parts[1:], n]):
+            at = np.r_[a:b, b % n]  # (with the point it ends at)
+            pieces.append((lp.uv[at], lp.gid[at], lp.xyz[at]))
+        partner: dict = {}
+        for i, (_, a, _) in enumerate(pieces):
+            for j in range(i + 1, len(pieces)):
+                b = pieces[j][1]
+                if i not in partner and j not in partner and len(a) == len(b) and len(a) > 1 and (a == b[::-1]).all():
+                    partner[i], partner[j] = j, i
+        if not partner:
+            return None
+        seams = np.concatenate([pieces[i][0] for i in partner])
+        lo, hi = seams.min(0), seams.max(0)
+        if np.abs(hi - lo - period).max() > 1e-6 * period.min():  # both seams, each a whole period from its other walk
+            return None
+        moved: list = [None] * len(pieces)
+        i, run = next(iter(partner)), []
+        for _ in range(len(pieces)):  # from a stretch of seam on, so that each run of other edges comes whole
+            if i in partner:
+                moved[i] = pieces[i][0] + (pieces[partner[i]][0][-1] - pieces[i][0][0])
+                run = []
+            else:
+                run.append(i)
+                if (i + 1) % len(pieces) in partner:
+                    uv = np.concatenate([pieces[k][0] for k in run])
+                    out = np.maximum(lo - uv, uv - hi).max(1)  # how far outside the rectangle each point is
+                    shift = -np.floor((uv[int(out.argmax())] - lo) / period) * period if out.max() > 1e-9 * period.min() else 0.0
+                    for k in run:
+                        moved[k] = pieces[k][0] + shift
+            i = (i + 1) % len(pieces)
+        # joined again: after each piece the one that starts where it ends, on the solid and in the layout
+        near = 1e-6 * period.min()
+        left, order = set(range(1, len(pieces))), [0]
+        while left:
+            end, gid = moved[order[-1]][-1], pieces[order[-1]][1][-1]
+            on = [k for k in left if pieces[k][1][0] == gid and np.abs(moved[k][0] - end).max() <= near]
+            if len(on) != 1:
+                return None
+            order.append(on[0])
+            left.discard(on[0])
+        if np.abs(moved[order[-1]][-1] - moved[0][0]).max() > near:
+            return None
+        uv = np.concatenate([moved[k][:-1] for k in order])
+        if any(float(np.ptp(uv[:, c])) > period[c] * (1 + 1e-6) for c in (0, 1)):
+            return None
+        return _Loop(uv, np.concatenate([pieces[k][1][:-1] for k in order]), np.concatenate([pieces[k][2][:-1] for k in order]))
 
     def _join(self, s, prev, piece, emit) -> None:
         """Put piece where prev ends; when they meet at a pole, add the pole's own edge between them."""
@@ -678,8 +750,10 @@ class Mesher:
         uv = a + ts[:, None] * (b - a)
         return uv, s.evaluate(uv), self.new_points(len(ts))
 
-    def _band(self, s, c: int, loops: list, loose, flip: bool) -> _Loop:
-        """The outline of a face whose loops go around the surface along parameter c."""
+    def _band(self, s, c: int, loops: list, loose, against: bool) -> _Loop:
+        """The outline of a face whose loops go around the surface along parameter c. against: the face
+        looks the other way than its surface does. (Its loops go by that, not by which way the triangles
+        end up facing: a void's shell is turned inside out as a whole, and its loops stay as they are.)"""
         period = s.period[c]
         e = np.zeros(2)
         e[c] = period
@@ -691,7 +765,7 @@ class Mesher:
             buv[:, c] += period * np.round((target[c] - buv[j, c]) / period)
             other = s.period[1 - c]
             if other:  # closed the other way too (a torus): the band on the side the face lies, left of its loop
-                side = 1.0 if (flip != (c == 0)) else -1.0
+                side = 1.0 if (against != (c == 0)) else -1.0
                 apart = (buv[:, 1 - c].mean() - a.uv[:, 1 - c].mean()) * side
                 buv[:, 1 - c] += side * other * (math.floor(-apart / other) + 1)
             order = np.r_[j:len(buv), 0:j]
@@ -711,7 +785,7 @@ class Mesher:
                 if np.linalg.norm(x - p[2]) <= 1e3 * self.pole_tol:
                     pole, gid = p, g
         if pole is None:  # the face lies to the left of its loop, seen from outside
-            high = ((sign > 0) != flip) == (c == 0)
+            high = ((sign > 0) != against) == (c == 0)
             pole = max(poles, key=lambda p: p[1]) if high else min(poles, key=lambda p: p[1])
         if gid is None:
             gid = self.new_points(1)[0]

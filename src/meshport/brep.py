@@ -7,7 +7,9 @@ listing the shapes it is made of: a solid its shells, a shell its faces, a face 
 its edges, an edge its two vertices. This reads the tables, follows that chain and hands the
 faces to the same mesher STEP files go to (stepmesh.py), with the same curves and surfaces
 (stepgeom.py). Written from the format's published description, the "BRep Format" page of
-OpenCASCADE's documentation, and nothing else.
+OpenCASCADE's documentation, and nothing else; the one thing that page leaves out, how a periodic
+B-spline is laid out, was worked out from the points gmsh gives for hand-written files (see
+_round_knots).
 
 An edge is cut along its curve in space between the two parameters the file gives for it; an
 edge that has no curve in space, only a curve in the parameters of a surface, is that curve laid

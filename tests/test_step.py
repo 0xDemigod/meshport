@@ -12,18 +12,22 @@ import numpy as np
 import pytest
 from stepfile import (
     StepWriter,
+    bicone,
     box,
     bump,
     cone,
     cut_cone,
     cut_cone_volume,
     cylinder,
+    half_ring,
     hyperboloid,
     parabola_prism,
     paraboloid,
     pitted_cylinder,
     sphere,
     torus,
+    windowed_torus,
+    windowed_torus_volume,
 )
 
 import meshport
@@ -512,9 +516,10 @@ def test_a_cone_shaped_pit(detail, close):
     assert volume(tri) != pytest.approx(math.pi * 250 * 1e-9, rel=close)  # the control: the cylinder without its pit
 
 
-def test_a_face_that_would_lie_over_itself_is_refused():
+def test_a_face_that_would_lie_over_itself_is_found():
     """A loop that walks a seam both ways covers its surface all the way round: one that still reaches
-    past a whole turn (a hole on the seam, drawn outside it) is refused, not meshed with the hole added."""
+    past a whole turn (a hole on the seam, drawn outside it) is found, to be laid out again (the torus
+    below) or refused, never meshed with the hole added."""
     from meshport.stepmesh import _overlaps
 
     turn = 2 * math.pi
@@ -525,6 +530,82 @@ def test_a_face_that_would_lie_over_itself_is_refused():
     assert not _overlaps(square, (turn, None), [rim, seam, seam[::-1]])  # the control: a whole turn and no more
     assert not _overlaps(bulge, (turn, None), [rim, seam, hole])  # no seam walked both ways: a band may wind on (a thread)
     assert not _overlaps(bulge, (None, None), [rim, seam, hole, seam[::-1]])  # nothing to go round
+
+
+def test_a_face_that_cannot_be_laid_out_again_is_still_refused():
+    """Laying such a loop out again needs both seams of a surface closed both ways, each walked a
+    whole period from its other walk: anything else is given up (and refused by name), not guessed."""
+    from meshport.scene import Budget
+    from meshport.stepgeom import Cylinder, Quality, Torus
+    from meshport.stepmesh import Mesher, _Loop, _overlaps
+
+    axes = (np.zeros(3), np.array([1.0, 0, 0]), np.array([0, 1.0, 0]), np.array([0, 0, 1.0]))
+    mesher = Mesher(Quality(0.01, 24, 0.01), Budget(10 ** 6, "too much"), 10 ** 6)
+    # up a seam, round a hole that reaches 7 along u, and straight back down the same seam
+    uv = np.array([[0, 0], [0, 1], [0, 2], [7, 2.5], [0, 2], [0, 1.0]])
+    gid = np.array([1, 2, 3, 9, 3, 2])
+    loop = _Loop(uv, gid, np.zeros((6, 3)), (0, 0), (0, 2, 4))
+    torus_, cylinder_ = Torus(axes, 10, 3), Cylinder(axes, 5)
+    assert _overlaps(uv, torus_.period, [gid[:3], np.array([3, 9, 3]), gid[[4, 5, 0]]])
+    assert mesher._refolded(torus_, loop) is None      # the seam's two walks are not a period apart
+    assert mesher._refolded(cylinder_, loop) is None   # closed one way only
+    assert mesher._refolded(torus_, _Loop(uv, gid, np.zeros((6, 3)))) is None   # not laid out edge by edge
+
+
+@pytest.mark.parametrize("detail, close", [("coarse", 3e-3), ("normal", 1e-3), ("fine", 3e-4)])
+@pytest.mark.parametrize("other_way", [False, True])
+def test_a_hole_on_the_seam_of_a_torus(detail, close, other_way):
+    """The whole torus less a hole that sits on its seam, in one loop along both seams and around the
+    hole. The seams may be walked either way round; the face lies to the left of its loop both
+    times: the torus less the hole. Walked the other way, the hole's edges lie outside the
+    rectangle of the seams, and are folded back into it."""
+    exact = windowed_torus_volume(10, 3, 0.7, 2.1, 0.9) * 1e-9
+    scene = step.read(solid(windowed_torus, 10, 3, 0.7, 2.1, 0.9, other_way=other_way), detail=detail)
+    tri = triangles(scene)
+    assert welded_open_edges(scene) == 0
+    assert volume(tri) == pytest.approx(exact, rel=close)
+    # controls: the torus without its pocket (3.6% more), and a pocket a hundredth of a turn wider
+    assert volume(tri) != pytest.approx(2 * math.pi ** 2 * 10 * 9 * 1e-9, rel=close)
+    wider = triangles(step.read(solid(windowed_torus, 10, 3, 0.7, 2.1 + 0.0628, 0.9, other_way=other_way), detail=detail))
+    assert volume(wider) != pytest.approx(exact, rel=close)
+    if detail == "normal":   # the same triangles, to a few, whichever way round it was written
+        other = triangles(step.read(solid(windowed_torus, 10, 3, 0.7, 2.1, 0.9, other_way=not other_way)))
+        assert abs(len(other) - len(tri)) <= 0.02 * len(tri) and area(other) == pytest.approx(area(tri), rel=1e-4)
+
+
+VOIDS = [
+    ("cone, its tip a bound of its own", lambda w, r=4.0: cone(w, r, 6, (10, 10, 2)), math.pi * 16 * 6 / 3),
+    ("cone, its tip up a seam and back", lambda w, r=4.0: cone(w, r, 6, (10, 10, 2), tip="seam"), math.pi * 16 * 6 / 3),
+    ("cone, its tip not said", lambda w, r=4.0: cone(w, r, 6, (10, 10, 2), tip="bare"), math.pi * 16 * 6 / 3),
+    ("two cones base to base", lambda w, r=4.0: bicone(w, r, 4, 2, (10, 10, 6)), math.pi * 16 * 6 / 3),
+    ("the lower of two cones on one surface", lambda w, r=4.0: bicone(w, r, 4, 2, (10, 10, 6), both=False), math.pi * 16 * 4 / 3),
+    ("the outer half of a ring", lambda w, r=4.0: half_ring(w, r, 1.5, (10, 10, 5)), math.pi ** 2 * 2.25 * 4 + 4 / 3 * math.pi * 3.375),
+    ("sphere", lambda w, r=4.0: sphere(w, r, (10, 10, 5)), 4 / 3 * math.pi * 64),
+    ("torus", lambda w, r=4.0: torus(w, r, 1.5, (10, 10, 5)), 2 * math.pi ** 2 * 4 * 2.25),
+    ("cylinder", lambda w, r=4.0: cylinder(w, r, 6, origin=(10, 10, 2)), math.pi * 16 * 6),
+]
+
+
+@pytest.mark.parametrize("name, make, gone", VOIDS, ids=[v[0] for v in VOIDS])
+def test_a_block_with_a_void(name, make, gone):
+    """A solid with a void: the void's shell is written as its own solid's would be and turned inside
+    out. Where a face of it ends in a point (a cone's tip), it is still the tip on the face's own side
+    of its loop that the face goes to."""
+    w = StepWriter()
+    scene = step.read(w.file([w.hollow(lambda w: box(w, 20, 20, 10), make)]))
+    tri = triangles(scene)
+    assert welded_open_edges(scene) == 0
+    close = 3e-3 * gone * 1e-9   # (three thousandths of the void: it is small in its block, and cut as coarsely as the block is)
+    assert volume(tri) == pytest.approx((4000 - gone) * 1e-9, abs=close)
+    # controls: the void alone as a solid has the volume taken away, a void one hundredth wider is told
+    # apart, and without its void the block is whole
+    w = StepWriter()
+    alone = step.read(w.file([make(w)]))
+    assert welded_open_edges(alone) == 0 and volume(triangles(alone)) == pytest.approx(gone * 1e-9, rel=3e-3)
+    w = StepWriter()
+    wider = triangles(step.read(w.file([w.hollow(lambda w: box(w, 20, 20, 10), lambda w: make(w, 4.04))])))
+    assert volume(wider) != pytest.approx((4000 - gone) * 1e-9, abs=close)
+    assert volume(triangles(step.read(solid(box, 20, 20, 10)))) == pytest.approx(4000e-9, rel=1e-12)
 
 
 @pytest.mark.parametrize("lift, shift", [(0.01, 0.0), (0.0, 0.01), (0.01, 0.03)])
