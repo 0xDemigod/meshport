@@ -41,6 +41,12 @@ from meshport import MeshportError, brep
 TESTS = Path(__file__).parent
 
 
+def stl_triangles(scene) -> np.ndarray:
+    """The triangles of the STL a scene writes: millimetres, each solid where it is put and facing out."""
+    rec = np.frombuffer(meshport.write(scene, "stl"), np.dtype([("n", "<f4", 3), ("v", "<f4", (3, 3)), ("a", "<u2")]), offset=84)
+    return rec["v"].astype(np.float64)
+
+
 def solid(make, *args, version=1, end_points=None, **more) -> bytes:
     w = BrepWriter(version, end_points)
     root = make(w, *args, **more)
@@ -336,9 +342,32 @@ def test_a_mirrored_and_a_scaled_copy():
     exact = math.pi * 36 * 10 / 3
     assert stl_volume(scene) == pytest.approx(exact * (1 + 1 + 8), rel=3e-3)   # each right way out
     assert volume(triangles(scene)) == pytest.approx(exact * (1 - 1 + 8) * 1e-9, rel=3e-3)   # control: unturned, the mirrored one takes away
-    # the big copy is as close to its shape as the small ones: more triangles, not the same ones blown up
-    counts = sorted(len(n.mesh.face_sizes) for n, _ in scene.walk() if n.mesh is not None)
-    assert counts[0] == counts[1] < counts[2]
+    # each copy is as close to its shape, for its size, as the others: the one mesh, shown at three sizes
+    nodes = [n for n, _ in scene.walk() if n.mesh is not None]
+    assert len(nodes) == 3 and len({id(n.mesh) for n in nodes}) == 1
+    each = np.split(stl_triangles(scene), 3)
+    assert [volume(t) for t in each] == pytest.approx([exact, exact, 8 * exact], rel=3e-3)
+
+
+def test_solids_of_different_sizes_in_one_file_are_each_as_fine_as_alone():
+    """A plate of a metre and a screw of a millimetre in one compound: two nodes in their places, and the
+    screw as round as in a file of its own (by the whole file's size it would have 24 flat sides, 1.1%
+    short of its volume)."""
+    w = BrepWriter()
+    plate, screw = box(w, 1000, 600, 20), cylinder(w, 1, 4)
+    up = w.location(move((100, 300, 20)))
+    scene = brep.read(w.file(w.group("Co", plate, (screw[0] if isinstance(screw, tuple) else screw, "+", up))))
+    nodes = [n for n, _ in scene.walk() if n.mesh is not None]
+    assert [n.name for n in nodes] == ["solid 1", "solid 2"] and len({id(n.mesh) for n in nodes}) == 2
+    tri = stl_triangles(scene)
+    first = len(nodes[0].mesh.face_sizes)
+    big, small = tri[:first], tri[first:]
+    assert volume(big) == pytest.approx(1000 * 600 * 20, rel=1e-9)
+    assert volume(small) == pytest.approx(math.pi * 4, rel=1e-3)
+    assert np.allclose(small.reshape(-1, 3).min(0), [99, 299, 20], atol=1e-3) and np.allclose(small.reshape(-1, 3).max(0), [101, 301, 24], atol=1e-3)
+    alone = solid(cylinder, 1, 4)
+    assert len(small) == len(triangles(brep.read(alone)))
+    assert abs(24 * math.sin(2 * math.pi / 24) / 2 * 4 - math.pi * 4) / (math.pi * 4) > 1e-2   # the control: 24 sides miss the mark
 
 
 def test_a_shell_placed_inside_its_solid():

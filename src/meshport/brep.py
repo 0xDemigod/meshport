@@ -14,8 +14,10 @@ _round_knots).
 An edge is cut along its curve in space between the two parameters the file gives for it; an
 edge that has no curve in space, only a curve in the parameters of a surface, is that curve laid
 on that surface. A BREP file names no unit: its lengths are taken as millimetres, as gmsh takes
-them. When a file has solids, only the solids are read. What this reader doesn't know is refused
-by name, never skipped.
+them. When a file has solids, only the solids are read. Every solid is a mesh of its own, made
+once and shown by a node at each place the file puts it; how fine goes by the solid's own size.
+The format has no names or colours. What this reader doesn't know is refused by name, never
+skipped.
 """
 
 from __future__ import annotations
@@ -977,35 +979,25 @@ class _Reader:
         return mesher.finish()
 
     def scene(self) -> Scene:
-        ready, low, high = [], [], []
-        for faces, places in self._units():
-            faces, lo, hi = self._topology(faces)
-            box = np.array([[x, y, z] for x in (lo[0], hi[0]) for y in (lo[1], hi[1]) for z in (lo[2], hi[2])])
-            for place in places:
-                moved = self._at(place, box)
-                low.append(moved.min(0))
-                high.append(moved.max(0))
-            ready.append((faces, places, float(np.linalg.norm(hi - lo))))
-        size = float(np.linalg.norm(np.max(high, axis=0) - np.min(low, axis=0)))
-        if not (size > 0 and np.isfinite(size)):
-            raise MeshportError("This BREP file has solids without size")
         root = Node("BREP", _UP @ np.diag([0.001, 0.001, 0.001, 1.0]))  # millimetres -> meters
         count = 0
-        for faces, places, own in ready:
-            made: dict = {}  # a solid put in several places is meshed once for each size it is shown at
+        for faces, places in self._units():
+            faces, lo, hi = self._topology(faces)
+            # How fine goes by the solid's own size, not the whole file's: a small solid beside a large one
+            # is as round as it would be in a file of its own, and one shown at several sizes is made once.
+            own = float(np.linalg.norm(hi - lo))
+            if not (own > 0 and np.isfinite(own)):
+                raise MeshportError("This BREP file has solids without size")
+            positions, tri = self._mesh(faces, Quality(own * self.gap, self.steps, own / 5000), 0.01 * own)
+            if not np.isfinite(positions).all():
+                raise ValueError("points without a place")
+            count += 1
+            if not len(tri):
+                continue
+            mesh = Mesh(f"solid {count}", positions, np.full(len(tri), 3, np.int64), tri.ravel().astype(np.int64))
             for place in places:
-                scale = round(abs(self.scales[place]), 9)
-                if scale not in made:
-                    q = Quality(size * self.gap / scale, self.steps, size / 5000 / scale)
-                    positions, tri = self._mesh(faces, q, 0.01 * own)
-                    if not np.isfinite(positions).all():
-                        raise ValueError("points without a place")
-                    count += 1
-                    made[scale] = Mesh(f"solid {count}", positions, np.full(len(tri), 3, np.int64),
-                                       tri.ravel().astype(np.int64)) if len(tri) else None
-                if made[scale] is not None:
-                    m = self.places[place]
-                    root.children.append(Node(made[scale].name, np.eye(4) if m is None else m, made[scale]))
+                m = self.places[place]
+                root.children.append(Node(mesh.name, np.eye(4) if m is None else m, mesh))
         if not root.children:
             raise MeshportError("This BREP file has no solids or surfaces in it")
         return Scene([root])
