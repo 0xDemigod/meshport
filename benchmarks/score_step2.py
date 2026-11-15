@@ -38,6 +38,7 @@ VOLUME_MARK = 0.1        # percent off the kernel's volume a part may be
 DISTANCE_MARK = 0.1      # percent of the diagonal the surfaces may be apart at worst
 NEW_CODE = ("step.py", "step21.py", "stepgeom.py", "stepmesh.py", "stl.py")
 CHECKS = ("watertight", "volume_check", "exact_check", "distance_check")
+MODEL_MARK = 0.5  # percent: further than this from the model's volume, the kernel has read another shape back
 MEASURES = (("volume_off", 0.005), ("distance_worst", 0.005), ("triangles", 0), ("seconds", 0.05), ("peak_mb", 5))
 
 
@@ -235,6 +236,22 @@ def main() -> int:
     rows, control_rows = [], None
     for name, src, exact in parts:
         ref = reference(corpus, name, src)
+        # Is the reference sound? Two controls on it, each counted apart when it fails:
+        # - A part made from a recipe comes with the volume of the model its file was written from. Where
+        #   the kernel reads another volume back from the file (it does not always read its own files as it
+        #   wrote them), its figures and its fine mesh are no reference: the model's volume is the one to
+        #   meet, and the surface goes unmeasured.
+        # - Where the kernel's own fine mesh misses the volume mark against the kernel's own volume (free-form
+        #   parts, whose volume the kernel only estimates), no mesh can be judged by that volume: not tested.
+        if exact and exact.get("truth") == "kernel" and ref.get("kernel_volume")                 and abs(ref["kernel_volume"] - exact["volume_mm3"]) / exact["volume_mm3"] * 100 > MODEL_MARK:
+            ref = {**ref, "volume": exact["volume_mm3"], "area": exact["area_mm2"], "surface": None,
+                   "unsound": "the kernel reads %.1f%% another volume back than the model's" % (
+                       abs(ref["kernel_volume"] - exact["volume_mm3"]) / exact["volume_mm3"] * 100)}
+        elif ref.get("kernel_volume") and ref.get("mesh_volume")                 and abs(ref["mesh_volume"] - ref["kernel_volume"]) / ref["kernel_volume"] * 100 > VOLUME_MARK:
+            ref = {**ref, "volume": None, "unsound": "the kernel's fine mesh is %.3f%% off the kernel's volume" % (
+                abs(ref["mesh_volume"] - ref["kernel_volume"]) / ref["kernel_volume"] * 100)}
+        if ref.get("unsound"):
+            print(f"     {name}: reference unsound ({ref['unsound']})", flush=True)
         row = {"part": name, "file": src.relative_to(corpus).as_posix(), "bytes": src.stat().st_size,
                "exact": exact and {k: exact[k] for k in ("truth", "volume_mm3", "area_mm2", "unit")},
                "reference": {k: v for k, v in ref.items() if k not in ("surface", "points")}, "details": {}}
@@ -337,7 +354,9 @@ def main() -> int:
         sizes["gmsh_version"] = gmsh.__version__
     except (ImportError, OSError) as e:
         sizes["gmsh_bytes"], sizes["gmsh_note"] = None, str(e)
+    unsound = {r["part"]: r["reference"]["unsound"] for r in rows if r["reference"].get("unsound")}
     result = {"details": details, "runs": {d: args.runs if d == "normal" else args.runs_other for d in details},
+              "unsound_references": unsound,
               "marks": {"volume_percent": VOLUME_MARK, "distance_percent_of_diagonal": DISTANCE_MARK, "seconds_allowed": args.timeout,
                         "reference_levels": [list(level) for level in REFERENCE]},
               "controls": control_rows, "totals": totals, "sizes": sizes, "parts": rows}
