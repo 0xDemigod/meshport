@@ -14,6 +14,7 @@ import numpy as np
 from .scene import MeshportError, Scene
 
 _RECORD = np.dtype([("normal", "<f4", 3), ("corners", "<f4", (3, 3)), ("extra", "<u2")])
+_STEP = 1 << 16  # triangles worked on at once
 
 
 def read(data: bytes, base_dir: str | os.PathLike | None = None) -> Scene:
@@ -33,16 +34,25 @@ def write(scene: Scene) -> bytes:
         if np.linalg.det(world[:3, :3]) < 0:  # mirrored: keep the outside outside
             tri = tri[:, ::-1]
         points = mesh.positions @ world[:3, :3].T + world[:3, 3]
-        parts.append(points[tri])
+        points = np.stack([points[:, 0], -points[:, 2], points[:, 1]], axis=-1) * 1000.0  # Y up, meters -> Z up, millimetres
+        parts.append((points, tri))
     if not parts:
         raise MeshportError("There is no mesh in this scene to write as STL")
-    tri = np.concatenate(parts)
-    tri = np.stack([tri[..., 0], -tri[..., 2], tri[..., 1]], axis=-1) * 1000.0  # Y up, meters -> Z up, millimetres
-    if len(tri) > 0xFFFFFFFF:
+    count = sum(len(tri) for _, tri in parts)
+    if count > 0xFFFFFFFF:
         raise MeshportError("Too many triangles for an STL file")
-    out = np.zeros(len(tri), _RECORD)
-    out["corners"] = tri
-    normal = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
-    length = np.linalg.norm(normal, axis=1, keepdims=True)
-    out["normal"] = np.divide(normal, length, out=np.zeros_like(normal), where=length > 0)
-    return b"meshport".ljust(80, b" ") + len(tri).to_bytes(4, "little") + out.tobytes()
+    data = bytearray(84 + count * _RECORD.itemsize)
+    data[:80] = b"meshport".ljust(80, b" ")
+    data[80:84] = count.to_bytes(4, "little")
+    out = np.frombuffer(data, _RECORD, offset=84)
+    at = 0
+    for points, tri in parts:
+        for lo in range(0, len(tri), _STEP):  # (a part at a time: the file is all the room this needs)
+            corners = points[tri[lo:lo + _STEP]]
+            rows = out[at:at + len(corners)]
+            rows["corners"] = corners
+            normal = np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0])
+            length = np.linalg.norm(normal, axis=1, keepdims=True)
+            rows["normal"] = np.divide(normal, length, out=np.zeros_like(normal), where=length > 0)
+            at += len(corners)
+    return bytes(data)

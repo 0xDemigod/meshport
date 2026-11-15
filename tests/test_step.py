@@ -377,3 +377,19 @@ def test_neighbours_are_worked_out_once(monkeypatch):
     tri = triangles(step.read(solid(torus, 10, 3)))
     assert len(calls) == 1 and open_edges(tri) == 0
     assert volume(tri) == pytest.approx(2 * math.pi ** 2 * 10 * 9 * 1e-9, rel=1e-3)
+
+
+def test_memory_stays_near_the_size_of_the_result():
+    """Edges are measured and triangles written a part at a time: a fine sphere of about 100,000
+    triangles (5 MB as STL) is read and written within 30 MB."""
+    import tracemalloc
+
+    data = solid(sphere, 7)
+    tracemalloc.start()
+    try:
+        raw = meshport.write(step.read(data, detail="fine"), "stl")
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert 80_000 * 50 < len(raw) < 150_000 * 50
+    assert peak < 30 * 2 ** 20, f"{peak / 2 ** 20:.0f} MB"
