@@ -25,7 +25,10 @@ from stepfile import (
     paraboloid,
     pitted_cylinder,
     sphere,
+    torn_sheet,
     torus,
+    turned_spline,
+    turned_spline_volume,
     windowed_torus,
     windowed_torus_volume,
 )
@@ -647,3 +650,67 @@ def test_a_hyperbola_turned_into_a_tower(detail, close):
 def test_a_parabola_turned_about_an_axis_outside_its_plane_is_refused_by_name():
     with pytest.raises(MeshportError, match="PARABOLA turned about an axis outside its plane"):
         step.read(solid(paraboloid, 1.5, 6, (0, 0.6, 0.8)))
+
+
+# A vase whose profile runs straight for a stretch (where it stops bending one way and starts bending
+# the other): there the triangles are long one way, and cutting one makes its neighbour need a cut.
+VASE = ((4.9, 0.0), (4.0, 6.5), (9.0, 13.7), (6.7, 19.3))
+
+
+def test_the_vase_is_what_its_formula_says():
+    straight = ((5.0, 0.0), (5.0, 20 / 3), (5.0, 40 / 3), (5.0, 20.0))
+    assert turned_spline_volume(straight) == pytest.approx(math.pi * 25 * 20, rel=1e-12)
+    slanted = ((3.0, 0.0), (4.0, 2.0), (5.0, 4.0), (6.0, 6.0))
+    assert turned_spline_volume(slanted) == pytest.approx(math.pi * 6 * (9 + 18 + 36) / 3, rel=1e-12)
+    # the vase itself, by the midpoint rule on 200,000 slices of its profile
+    t = (np.arange(200_000) + 0.5) / 200_000
+    b = np.stack([(1 - t) ** 3, 3 * t * (1 - t) ** 2, 3 * t * t * (1 - t), t ** 3])
+    d = np.stack([-3 * (1 - t) ** 2, 3 * (1 - t) ** 2 - 6 * t * (1 - t), 6 * t * (1 - t) - 3 * t * t, 3 * t * t])
+    r, dz = np.array([p[0] for p in VASE]) @ b, np.array([p[1] for p in VASE]) @ d
+    assert turned_spline_volume(VASE) == pytest.approx(math.pi * float((r * r * dz).mean()), rel=1e-9)
+
+
+@pytest.mark.parametrize("detail, close", [("coarse", 3e-3), ("normal", 1e-3), ("fine", 3e-4)])
+def test_a_spline_turned_into_a_vase(detail, close):
+    """At fine the cutting walks round the vase a cell a round, from the seam both ways: about a
+    hundred rounds, where every other test part is done in thirty. It used to be refused after 80."""
+    exact = turned_spline_volume(VASE)
+    scene = step.read(solid(turned_spline, VASE, unit="metre"), detail=detail)
+    tri = triangles(scene)
+    assert welded_open_edges(scene) == 0
+    assert volume(tri) == pytest.approx(exact, rel=close)
+    r0, r1, h = VASE[0][0], VASE[-1][0], VASE[-1][1]
+    assert volume(tri) != pytest.approx(math.pi * h * (r0 * r0 + r0 * r1 + r1 * r1) / 3, rel=close)  # the control: straight from rim to rim
+
+
+def test_a_vase_at_a_finer_setting_than_fine(monkeypatch):
+    """The walk round the vase is as long as the ring has cells: at a gap of a 200,000th of the size
+    it takes about 280 rounds. Rounds that get somewhere are not what the limit is for."""
+    monkeypatch.setitem(step.GAP, "fine", 1 / 200_000)
+    scene = step.read(solid(turned_spline, VASE, unit="metre"), detail="fine")
+    tri = triangles(scene)
+    assert open_edges(tri) == 0
+    assert volume(tri) == pytest.approx(turned_spline_volume(VASE), rel=1e-4)
+    monkeypatch.setitem(step.GAP, "fine", 1 / 45_000)  # the control: fine as it is stands further off
+    fine = triangles(step.read(solid(turned_spline, VASE, unit="metre"), detail="fine"))
+    assert len(fine) < len(tri) / 3
+    assert abs(volume(fine) - turned_spline_volume(VASE)) > 2 * abs(volume(tri) - turned_spline_volume(VASE))
+
+
+def test_a_torn_surface_is_still_refused(monkeypatch):
+    """Rounds without number are for cutting that gets somewhere. Along a tear the surface stays as
+    far from an edge however short the edge is cut: a face that has cut edges of no length is
+    refused after the rounds it always had."""
+    from meshport import stepmesh
+
+    w = StepWriter()
+    torn = w.file([torn_sheet(w, 0.01)], kind="MANIFOLD_SURFACE_SHAPE_REPRESENTATION")
+    with pytest.raises(MeshportError, match="B-spline surface.*couldn't be brought within the tolerance"):
+        step.read(torn)
+    # controls: the same sheet without the tear is read, and with no edge counted as too short the
+    # torn one is cut on and on until nothing more of it can be cut, and passed
+    w = StepWriter()
+    whole = triangles(step.read(w.file([torn_sheet(w, 0.0)], kind="MANIFOLD_SURFACE_SHAPE_REPRESENTATION")))
+    assert area(whole) == pytest.approx(1e-6, rel=1e-9)
+    monkeypatch.setattr(stepmesh, "NO_LENGTH", 0.0)
+    assert len(triangles(step.read(torn))) > 5000

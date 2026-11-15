@@ -218,6 +218,26 @@ def _seam(w: BrepWriter, surface: int, first, last, along: str = "v") -> str:
     return f"3  {a} {b}CN {surface} 0 {num(first, last)}" + w.ends()
 
 
+def vase(w: BrepWriter, profile) -> int:
+    """A cubic spline of one piece, given by its four poles (distance from the z axis, height), turned
+    about the z axis and closed by a disc at either end; the side's seam is the spline itself."""
+    axis, x = (0, 0, 1), (1, 0, 0)
+    points = [(r, 0.0, z) for r, z in profile]
+    spline = f"7 0 0  3 4 2  {num(*points)} \n {num(0)} 4 {num(1)} 4 "
+    side = w.surface(f"7 {num((0, 0, 0), axis)} \n{spline}")
+    discs = [w.surface(plane((0, 0, z), axis, x)) for _, z in (profile[0], profile[-1])]
+    ends = [w.vertex(points[0]), w.vertex(points[-1])]
+    rims = []
+    for level, (r, z), disc, v in zip((0, 1), (profile[0], profile[-1]), discs, ends):
+        rims.append(w.edge(w.curve(circle((0, 0, z), axis, x, r)), 0, TWO_PI, v, v,
+                           [w.on_surface(w.curve2(f"1 {num(0, level, 1, 0)} "), side, 0, TWO_PI),
+                            w.on_surface(w.curve2(f"2 {num(0, 0, 1, 0, 0, 1, r)}"), disc, 0, TWO_PI)]))
+    seam = w.edge(w.curve(spline), 0, 1, ends[0], ends[1], [_seam(w, side, 0, 1)])
+    around = w.face(side, w.wire((rims[1], "-"), (seam, "-"), (rims[0], "+"), (seam, "+")))
+    # the floor lies on a plane that looks up into the solid: used the other way round
+    return w.solid(around, w.face(discs[1], w.wire((rims[1], "+"))), (w.face(discs[0], w.wire((rims[0], "+"))), "-"))
+
+
 def cone(w: BrepWriter, r, h) -> int:
     """A cone of base radius r and height h: its side runs up a seam to the tip, where an edge that
     is one point takes it round."""

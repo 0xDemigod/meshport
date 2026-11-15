@@ -321,6 +321,19 @@ def bump(w: StepWriter, height: float, lift: float = 0.0, shift: float = 0.0) ->
     return w.sheet([w.face(surface, [ring])])
 
 
+def torn_sheet(w: StepWriter, step: float) -> str:
+    """A unit square sheet whose surface is torn: it steps up along the line x = 0.5 (a B-spline
+    surface of degree 1 whose middle knot counts twice, so its two halves need not meet), under an
+    outline that goes from one level to the other as if nothing were there."""
+    grid = [[w.point((x, y, z)) for y in (0.0, 1.0)] for x, z in ((0.0, 0.0), (0.5, 0.0), (0.5, step), (1.0, step))]
+    rows = ",".join("(" + ",".join(row) + ")" for row in grid)
+    surface = w.add(f"B_SPLINE_SURFACE_WITH_KNOTS('',1,1,({rows}),.UNSPECIFIED.,.F.,.F.,.F.,(2,2,2),(2,2),(0.,0.5,1.),(0.,1.),.UNSPECIFIED.)")
+    corners = [(0, 0, 0), (1, 0, step), (1, 1, step), (0, 1, 0)]
+    v = [w.vertex(p) for p in corners]
+    ring = [(w.line(v[i], v[(i + 1) % 4], corners[i], corners[(i + 1) % 4]), True) for i in range(4)]
+    return w.sheet([w.face(surface, [ring])])
+
+
 def half_cone(w: StepWriter, r: float, h: float, side: int = 1) -> str:
     """Half of a cone standing on its base, cut through its axis (side: the half where y is positive,
     or -1 for the other): its curved face runs over the tip, where its two straight edges meet half
@@ -464,6 +477,39 @@ def paraboloid(w: StepWriter, f: float, r: float, axis=(0, 0, 1)) -> str:
     bowl = w.face(w.add(f"SURFACE_OF_REVOLUTION('',{curve},{axis})"), [[(rim, False)]], points=[tip])
     lid = w.face(w.add(f"PLANE('',{w.placement((0, 0, h))})"), [[(rim, True)]])
     return w.solid([bowl, lid])
+
+
+def turned_spline(w: StepWriter, profile, unit_knots: bool = True) -> str:
+    """A vase: a cubic spline of one piece, given by its four control points (distance from the z
+    axis, height), turned about the z axis and closed by a disc at either end. The side is one loop
+    that runs up and down a seam, as CAD kernels write it."""
+    q = "''"
+    pts = [(r, 0.0, z) for r, z in profile]
+    lo, hi = w.vertex(pts[0]), w.vertex(pts[-1])
+    bottom = w.circle(lo, lo, w.placement((0, 0, pts[0][2])), pts[0][0])
+    top = w.circle(hi, hi, w.placement((0, 0, pts[-1][2])), pts[-1][0])
+    curve = w.add(f"B_SPLINE_CURVE_WITH_KNOTS({q},3,({','.join(w.point(p) for p in pts)}),.UNSPECIFIED.,.F.,.F.,(4,4),"
+                  "(0.,1.),.PIECEWISE_BEZIER_KNOTS.)")
+    seam = w.add(f"EDGE_CURVE({q},{lo},{hi},{curve},.T.)")
+    axis = w.add(f"AXIS1_PLACEMENT({q},{w.point((0, 0, 0))},{w.direction((0, 0, 1))})")
+    wall = w.face(w.add(f"SURFACE_OF_REVOLUTION({q},{curve},{axis})"), [[(bottom, True), (seam, True), (top, False), (seam, False)]])
+    floor = w.face(w.add(f"PLANE('',{w.placement((0, 0, pts[0][2]), (0, 0, -1))})"), [[(bottom, False)]])
+    roof = w.face(w.add(f"PLANE('',{w.placement((0, 0, pts[-1][2]))})"), [[(top, True)]])
+    return w.solid([wall, floor, roof])
+
+
+def turned_spline_volume(profile) -> float:
+    """pi times the integral of (distance from the axis) squared along the height: both are cubics in
+    the spline's parameter, so the integral is of a polynomial and exact."""
+    weights = ((1, -3, 3, -1), (0, 3, -6, 3), (0, 0, 3, -3), (0, 0, 0, 1))  # the four cubic Bernstein polynomials, lowest power first
+    r = [sum(p[0] * b[k] for p, b in zip(profile, weights)) for k in range(4)]
+    z = [sum(p[1] * b[k] for p, b in zip(profile, weights)) for k in range(4)]
+    total = 0.0
+    for i in range(4):
+        for j in range(4):
+            for k in range(1, 4):  # r_i t^i * r_j t^j * k z_k t^(k-1), from 0 to 1
+                total += r[i] * r[j] * k * z[k] / (i + j + k)
+    return math.pi * total
 
 
 def hyperboloid(w: StepWriter, a: float, b: float, h: float) -> str:

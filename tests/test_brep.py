@@ -28,9 +28,11 @@ from brepfile import (
     sphere,
     surface_record,
     torus,
+    vase,
     with_tables,
 )
-from test_step import area, open_edges, triangles, volume
+from stepfile import turned_spline_volume
+from test_step import VASE, area, open_edges, triangles, volume
 
 import meshport
 from meshport import MeshportError, brep
@@ -108,6 +110,16 @@ def test_solids_hold_the_volume_of_their_formula(name, make, exact):
     w = BrepWriter()
     assert not within(triangles(brep.read(w.file(make(w, 1.01)))), exact, 1e-3)
     assert not within(tri[1:], exact, 1e-3) and open_edges(tri[1:]) == 3
+
+
+@pytest.mark.parametrize("detail, close", [("coarse", 3e-3), ("normal", 1e-3), ("fine", 3e-4)])
+def test_a_spline_turned_into_a_vase(detail, close):
+    """The vase of test_step.py: at fine its cutting takes about a hundred rounds, walking round it."""
+    exact = turned_spline_volume(VASE)
+    tri = triangles(brep.read(solid(vase, VASE), detail=detail))
+    assert within(tri, exact, close), (open_edges(tri), volume(tri) * 1e9, exact)
+    r0, r1, h = VASE[0][0], VASE[-1][0], VASE[-1][1]
+    assert not within(tri, math.pi * h * (r0 * r0 + r0 * r1 + r1 * r1) / 3, close)  # the control: straight from rim to rim
 
 
 def test_the_test_solids_are_what_their_formulas_say():

@@ -22,9 +22,10 @@ import numpy as np
 
 from .blendcurve import _area, _inside
 from .scene import Budget, MeshportError
-from .stepgeom import TWO_PI, Quality, refine_params
+from .stepgeom import MAX_EDGE_POINTS, TWO_PI, Quality, refine_params
 
-MAX_ROUNDS = 80
+MAX_ROUNDS = 80        # of cutting, for a face that is piling points into one place (see Mesher._refine)
+NO_LENGTH = 1e-6       # of a face's width in its layout: an edge this short that is still too far off is such a pile
 SLACK = 1.5            # how much rounder than the outline's own steps an edge inside a face may be
 NEARBY = 0.1           # of an edge's length: a point this close to its middle is as good as on it
 BEND = 0.05            # the sine of the least turn that makes a point of an outline a corner
@@ -984,12 +985,23 @@ class Mesher:
     def _refine(self) -> None:
         """Split the edges inside each face at their middles, where the surface there is too far from
         the edge, and put the triangles back in shape, until none is left. Edges of the outline are
-        never split: the faces next door share their points."""
+        never split: the faces next door share their points.
+
+        The number of rounds is no measure of trouble. A swap knows nothing of the tolerance: next to
+        a fresh cut it can trade an edge that was close enough for one that is not, which is cut the
+        round after, and the swaps after that cut do the same one triangle on. Where a surface is
+        straight one way and round the other (a stretch of a turned profile) the cutting walks round
+        the whole ring like that, about a cell a round, and ends when it has been round: no ring has
+        more cells round it than an edge may have points, which is the limit on rounds. Trouble is a
+        face that cuts edges of no length: no true surface is the tolerance away from an edge that
+        short, so the surface is torn there, or is not where the face's edges are. Such a face gets
+        MAX_ROUNDS rounds and is then refused."""
         q = self.q
         wavy = np.array([s.wavy for s in self.surfaces], bool)
         active = np.array([not s.flat for s in self.surfaces], bool)
         first = True
-        for _ in range(MAX_ROUNDS):
+        piled = np.zeros(len(self.surfaces), bool)
+        for round_ in range(MAX_EDGE_POINTS):
             tri, tw, kn = self.tri, self.twin, self.known
             # the edges inside the faces still at work that aren't known to be close enough, each by its lower side
             todo = []
@@ -1069,6 +1081,7 @@ class Mesher:
                                     "it may be damaged, or try a coarser detail")
             t1, k1, t2, k2, mid_xy, mid = (x[cut] for x in (t1, k1, t2, k2, mid_xy, mid))
             va, vb, vc, vd = tri[t1, k1], tri[t1, (k1 + 1) % 3], tri[t1, (k1 + 2) % 3], tri[t2, (k2 + 2) % 3]
+            piled[self.tface[t1[_norm(self.nxy[va] - self.nxy[vb]) < NO_LENGTH]]] = True
             nv, nt = len(self.xyz), len(tri)
             m, cc = nv + np.arange(n_cut), nv + n_cut + np.arange(n_centre)
             corners = tri[centre]
@@ -1108,5 +1121,8 @@ class Mesher:
             active[self.tface[t1]] = True
             active[where] = True
             self._flip(np.concatenate([t1, n1, t2, n2, centre, c1, c2]))
+            if round_ + 1 >= MAX_ROUNDS and (piled & active).any():
+                active &= piled
+                break
         kinds = sorted({self.surfaces[f].kind for f in np.flatnonzero(active)})
         raise MeshportError(f"A face of this {self.kind} file (a {kinds[0]}) couldn't be brought within the tolerance")
