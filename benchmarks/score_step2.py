@@ -1,11 +1,16 @@
 """Round 2 of scoring meshport's STEP reader against gmsh: every detail level, and gmsh two ways.
+The same for its BREP reader, with --format brep.
 
     python benchmarks/score_step2.py CORPUS [--details coarse,normal,fine] [--runs 3] [--runs-other 1]
                                      [--engines ours,gmsh] [--only NAME] [--out FILE]
+    python benchmarks/score_step2.py CORPUS --format brep [--sets generated,nist] [--out FILE]
 
 CORPUS is laid out as for score_step.py (generated/*.step with truth.json, nist/files/*.stp); a
-held-out set is scored by pointing CORPUS at its own folder. Three engines convert each part to
-binary STL, each in a fresh isolated Python, taking turns:
+held-out set is scored by pointing CORPUS at its own folder. With --format brep the parts are the
+.brep files make_brep_corpus.py wrote (CORPUS/brep/SET/*.brep, the volumes of a set's models in
+CORPUS/SET/truth.json), every engine reads the same .brep, and what is made and kept goes under
+CORPUS/brep. Three engines convert each part to binary STL, each in a fresh isolated Python,
+taking turns:
 
     ours    meshport
     gmsh    gmsh as Latheport 1.5.1 runs it: faces sewn, solids rebuilt
@@ -37,6 +42,7 @@ REFERENCE = ((120, 72, 10000), (80, 48, 5000))
 VOLUME_MARK = 0.1        # percent off the kernel's volume a part may be
 DISTANCE_MARK = 0.1      # percent of the diagonal the surfaces may be apart at worst
 NEW_CODE = ("step.py", "step21.py", "stepgeom.py", "stepmesh.py", "stl.py")
+BREP_CODE = ("brep.py", "step.py", "stepgeom.py", "stepmesh.py", "stl.py")  # (step.py: the detail levels)
 CHECKS = ("watertight", "volume_check", "exact_check", "distance_check")
 MODEL_MARK = 0.5  # percent: further than this from the model's volume, the kernel has read another shape back
 MEASURES = (("volume_off", 0.005), ("distance_worst", 0.005), ("triangles", 0), ("seconds", 0.05), ("peak_mb", 5))
@@ -84,9 +90,13 @@ def child(engine: str, src: str, dst: str, detail: str) -> int:
         if engine == "ours":
             sys.path.insert(0, str(SRC))
             import meshport
-            from meshport import step
             try:
-                scene = step.read(Path(src).read_bytes(), detail=detail)
+                if Path(src).suffix.lower() in (".brep", ".brp"):
+                    from meshport import brep
+                    scene = brep.read(Path(src).read_bytes(), detail=detail)
+                else:
+                    from meshport import step
+                    scene = step.read(Path(src).read_bytes(), detail=detail)
                 meshport.save(scene, dst)
             except meshport.MeshportError as e:
                 out["reason"], code = str(e), 3
@@ -169,10 +179,11 @@ def measure(tri, ref: dict | None, exact: dict | None) -> dict:
     return out
 
 
-def reference(corpus: Path, name: str, src: Path) -> dict:
-    """The kernel's volume and area of a part and a fine mesh of it, made once and kept."""
+def reference(corpus: Path, name: str, src: Path, folder: Path | None = None) -> dict:
+    """The kernel's volume and area of a part and a fine mesh of it, made once and kept (in folder)."""
     from score_step import Surface, diagonal, load_stl, sample, volume_area
-    stl, note = corpus / "ref2" / f"{name}.stl", corpus / "ref2" / f"{name}.json"
+    folder = folder or corpus / "ref2"
+    stl, note = folder / f"{name}.stl", folder / f"{name}.json"
     if not note.exists():
         for level in range(len(REFERENCE)):
             info = convert("ref", src, stl, str(level), 900)
@@ -185,7 +196,7 @@ def reference(corpus: Path, name: str, src: Path) -> dict:
     out = {"kernel_volume": info.get("kernel_volume") or None, "kernel_area": info.get("kernel_area") or None,
            "solids": info.get("solids"), "faces": info.get("faces"), "level": info.get("level"), "surface": None}
     old = corpus / "ref" / f"{name}.stl"  # round 1's finer mesh, where round 2's could not be made
-    if info.get("exit_code") != 0 and old.exists() and (corpus / "ref" / f"{name}.json").exists() \
+    if info.get("exit_code") != 0 and folder == corpus / "ref2" and old.exists() and (corpus / "ref" / f"{name}.json").exists() \
             and json.loads((corpus / "ref" / f"{name}.json").read_text(encoding="utf-8")).get("exit_code") == 0:
         stl, out["level"] = old, "round 1"
     elif info.get("exit_code") != 0:
@@ -222,20 +233,38 @@ def main() -> int:
     ap.add_argument("--runs-other", type=int, default=1, help="conversions per engine at coarse and fine")
     ap.add_argument("--only", default="", help="only parts whose name contains this")
     ap.add_argument("--timeout", type=float, default=300, help="seconds one conversion may take")
-    ap.add_argument("--label", default="round2", help="the folder under CORPUS/out that this run's files go to")
-    ap.add_argument("--out", type=Path, default=HERE / "results" / "m5-step-round2.json")
+    ap.add_argument("--label", default=None, help="the folder under CORPUS/out that this run's files go to")
+    ap.add_argument("--format", default="step", choices=("step", "brep"), help="which reader is scored")
+    ap.add_argument("--sets", default="generated,nist", help="with --format brep: the folders of CORPUS/brep to score")
+    ap.add_argument("--out", type=Path, default=None)
     args = ap.parse_args()
     corpus = args.corpus.resolve()
     details, running = args.details.split(","), args.engines.split(",")
-    truth_file = corpus / "generated" / "truth.json" if (corpus / "generated").exists() else corpus / "truth.json"
-    truth = json.loads(truth_file.read_text(encoding="utf-8")) if truth_file.exists() else {}
-    files = sorted((corpus / "generated").glob("*.step")) + sorted((corpus / "nist" / "files").glob("*.stp")) + sorted(corpus.glob("*.step"))
-    # the "AP203 with PMI" files are the geometry-only ones again with drawings added: left out
-    parts = [(p.stem, p, truth.get(p.stem)) for p in files if not p.stem.endswith("_ap203") and args.only in p.stem]
-    code = hashlib.sha256(b"".join((SRC / "meshport" / f).read_bytes() for f in NEW_CODE)).hexdigest()
+    if args.format == "brep":
+        # every engine reads the .brep; the reference is gmsh's kernel reading that same .brep
+        new_code, made_in, ref_in = BREP_CODE, corpus / "brep" / "out", corpus / "brep" / "ref"
+        args.label, args.out = args.label or "brep", args.out or HERE / "results" / "m5-brep.json"
+        sets = args.sets.split(",")
+        files = [(s, p) for s in sets for p in sorted((corpus / "brep" / s).glob("*.brep"))]
+        clash = len({p.stem for _, p in files}) < len(files)  # two sets with parts of the same name: told apart by their set
+        parts = []
+        for s, p in files:
+            known = corpus / s / "truth.json"
+            truth = json.loads(known.read_text(encoding="utf-8")) if known.exists() else {}
+            if args.only in p.stem:
+                parts.append((f"{s}/{p.stem}" if clash else p.stem, p, truth.get(p.stem)))
+    else:
+        new_code, made_in, ref_in = NEW_CODE, corpus / "out", corpus / "ref2"
+        args.label, args.out = args.label or "round2", args.out or HERE / "results" / "m5-step-round2.json"
+        truth_file = corpus / "generated" / "truth.json" if (corpus / "generated").exists() else corpus / "truth.json"
+        truth = json.loads(truth_file.read_text(encoding="utf-8")) if truth_file.exists() else {}
+        files = sorted((corpus / "generated").glob("*.step")) + sorted((corpus / "nist" / "files").glob("*.stp")) + sorted(corpus.glob("*.step"))
+        # the "AP203 with PMI" files are the geometry-only ones again with drawings added: left out
+        parts = [(p.stem, p, truth.get(p.stem)) for p in files if not p.stem.endswith("_ap203") and args.only in p.stem]
+    code = hashlib.sha256(b"".join((SRC / "meshport" / f).read_bytes() for f in new_code)).hexdigest()
     rows, control_rows = [], None
     for name, src, exact in parts:
-        ref = reference(corpus, name, src)
+        ref = reference(corpus, name, src, ref_in)
         # Is the reference sound? Two controls on it, each counted apart when it fails:
         # - A part made from a recipe comes with the volume of the model its file was written from. Where
         #   the kernel reads another volume back from the file (it does not always read its own files as it
@@ -256,12 +285,12 @@ def main() -> int:
                "exact": exact and {k: exact[k] for k in ("truth", "volume_mm3", "area_mm2", "unit")},
                "reference": {k: v for k, v in ref.items() if k not in ("surface", "points")}, "details": {}}
         if control_rows is None and exact and ref["surface"] is not None:
-            control_rows = controls(load_stl(corpus / "ref2" / f"{name}.stl"))
+            control_rows = controls(load_stl(ref_in / f"{name}.stl"))
         for detail in details:
             runs = args.runs if detail == "normal" else args.runs_other
             kept, got = {}, {}
             for engine in ("ours", "gmsh", "gmsh2"):
-                kept[engine] = corpus / "out" / args.label / detail / engine / f"{name}.json"
+                kept[engine] = made_in / args.label / detail / engine / f"{name}.json"
                 signature = f"{code if engine == 'ours' else 'gmsh'} {runs} {args.timeout}"
                 saved = json.loads(kept[engine].read_text(encoding="utf-8")) if kept[engine].exists() else {}
                 if saved.get("signature") == signature or (engine not in running and saved):
@@ -271,7 +300,7 @@ def main() -> int:
             for turn in range(runs):
                 for engine in (todo if turn % 2 == 0 else todo[::-1]):  # taking turns
                     if not any(r["exit_code"] is None for r in made[engine]):  # out of time once: not again
-                        made[engine].append(convert(engine, src, corpus / "out" / args.label / detail / engine / f"{name}.stl", detail, args.timeout))
+                        made[engine].append(convert(engine, src, made_in / args.label / detail / engine / f"{name}.stl", detail, args.timeout))
             if "gmsh2" in running and "gmsh2" not in got and ("gmsh" in got or "gmsh" in made):
                 first = got.get("gmsh") or {"opened": all(r["exit_code"] == 0 for r in made["gmsh"])}
                 if not first["opened"]:  # only where the first way fails is there a second way to time
@@ -279,7 +308,7 @@ def main() -> int:
                     made["gmsh2"] = []
                     for _ in range(runs):
                         if not any(r["exit_code"] is None for r in made["gmsh2"]):
-                            made["gmsh2"].append(convert("gmsh2", src, corpus / "out" / args.label / detail / "gmsh2" / f"{name}.stl", detail, args.timeout))
+                            made["gmsh2"].append(convert("gmsh2", src, made_in / args.label / detail / "gmsh2" / f"{name}.stl", detail, args.timeout))
             for engine in todo:
                 runs_made = made[engine]
                 e = {"opened": bool(runs_made) and all(r["exit_code"] == 0 for r in runs_made), "exit_codes": [r["exit_code"] for r in runs_made],
@@ -289,7 +318,7 @@ def main() -> int:
                 e["seconds"] = statistics.median(r["seconds"] for r in runs_made) if runs_made else None
                 peaks = [r["peak_mb"] for r in runs_made if r.get("peak_mb")]
                 e["peak_mb"] = statistics.median(peaks) if peaks else None
-                stl = corpus / "out" / args.label / detail / engine / f"{name}.stl"
+                stl = made_in / args.label / detail / engine / f"{name}.stl"
                 if e["opened"] and stl.exists():
                     e.update(measure(load_stl(stl), ref, exact))
                 else:
@@ -345,7 +374,7 @@ def main() -> int:
                                              and o.get("volume_off", 9) > g.get("volume_off", 0)),
             }
         totals[detail] = t
-    sizes = {"new_code_bytes": sum((SRC / "meshport" / f).stat().st_size for f in NEW_CODE if (SRC / "meshport" / f).exists())}
+    sizes = {"new_code_bytes": sum((SRC / "meshport" / f).stat().st_size for f in new_code if (SRC / "meshport" / f).exists())}
     try:
         import importlib.metadata as md
 
@@ -355,14 +384,17 @@ def main() -> int:
     except (ImportError, OSError) as e:
         sizes["gmsh_bytes"], sizes["gmsh_note"] = None, str(e)
     unsound = {r["part"]: r["reference"]["unsound"] for r in rows if r["reference"].get("unsound")}
-    result = {"details": details, "runs": {d: args.runs if d == "normal" else args.runs_other for d in details},
+    result = {"format": args.format, "details": details, "runs": {d: args.runs if d == "normal" else args.runs_other for d in details},
               "unsound_references": unsound,
               "marks": {"volume_percent": VOLUME_MARK, "distance_percent_of_diagonal": DISTANCE_MARK, "seconds_allowed": args.timeout,
                         "reference_levels": [list(level) for level in REFERENCE]},
               "controls": control_rows, "totals": totals, "sizes": sizes, "parts": rows}
     if not args.only:
         args.out.parent.mkdir(parents=True, exist_ok=True)
-        args.out.write_text(json.dumps(result, indent=1), encoding="utf-8")
+        text = json.dumps(result, indent=1)
+        for where in (json.dumps(str(corpus))[1:-1], corpus.as_posix()):  # (a refusal may quote the file: no path of this machine)
+            text = text.replace(where, "CORPUS")
+        args.out.write_text(text, encoding="utf-8")
     for detail in details:
         for engine in ("ours", "gmsh", "gmsh2"):
             e = totals[detail][engine]
