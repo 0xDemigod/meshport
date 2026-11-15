@@ -251,10 +251,11 @@ def _weld(tri: np.ndarray, positions: np.ndarray, snap: float) -> np.ndarray:
     return label[tri].astype(tri.dtype)
 
 
-def _drop_lines(tri: np.ndarray, positions: np.ndarray) -> np.ndarray:
-    """tri without the triangles whose three corners lie on one line, wherever taking them out leaves
-    every edge they touch with two triangles or none. They cover nothing, but two of them back to
-    back along one edge (up a cone to its tip, say) make that edge one that four triangles share."""
+def _drop_lines(tri: np.ndarray, positions: np.ndarray):
+    """(tri without the triangles whose three corners lie on one line, wherever taking them out leaves
+    every edge they touch with two triangles or none; which rows were kept, or None when all were).
+    They cover nothing, but two of them back to back along one edge (up a cone to its tip, say) make
+    that edge one that four triangles share."""
     found = []
     for lo in range(0, len(tri), CHUNK):
         p = positions[tri[lo:lo + CHUNK]]
@@ -263,7 +264,7 @@ def _drop_lines(tri: np.ndarray, positions: np.ndarray) -> np.ndarray:
         del p, e
     lines = np.concatenate(found) if found else np.zeros(0, np.int64)
     if not len(lines) or len(lines) > 200_000:
-        return tri
+        return tri, None
     n = int(tri.max()) + 1
 
     def edges(t):
@@ -306,7 +307,7 @@ def _drop_lines(tri: np.ndarray, positions: np.ndarray) -> np.ndarray:
             for k, d in gone.items():
                 uses[k] -= d
             keep[together] = False
-    return tri[keep]
+    return tri[keep], keep
 
 
 def _wide(p, a, b, c, d):
@@ -426,6 +427,9 @@ class Mesher:
     def __init__(self, quality: Quality, budget: Budget, max_triangles: int, kind: str = "STEP"):
         self.q, self.budget, self.max_triangles = quality, budget, max_triangles
         self.kind = kind  # what the file is called in a refusal
+        self.tag = 0     # set before each face(): the number its triangles are known by afterwards
+        self.tags: list = []
+        self.owners = None  # after finish(): for each triangle, the tag of the face it was made for
         self.count = 0   # points made so far; a point's number is the same in every face that uses it
         self.pole_tol = quality.shortest * 0.05
         self.reach = 0.0
@@ -531,6 +535,7 @@ class Mesher:
         self._tface.append(np.full(len(tri), index))
         self._nv += len(xy)
         self.surfaces.append(s)
+        self.tags.append(self.tag)
         self.charts.append(chart)
         self.flips.append(bool(flip))
 
@@ -878,6 +883,7 @@ class Mesher:
     def finish(self) -> tuple[np.ndarray, np.ndarray]:
         """(positions, triangles): the triangles wound to face out of the solid."""
         if not self._tri:
+            self.owners = np.zeros(0, np.int64)
             return np.zeros((0, 3)), np.zeros((0, 3), np.int64)
         self.xy, self.nxy, self.xyz = np.concatenate(self._xy), np.concatenate(self._nxy), np.concatenate(self._xyz)
         # (numbers of points, triangles and sides of triangles: four bytes each hold them, and they are most of the mesh)
@@ -900,13 +906,16 @@ class Mesher:
         tri = self.gid[self.tri]
         flipped = np.array(self.flips, bool)[self.tface]
         tri[flipped] = tri[flipped][:, ::-1]
+        owners = np.asarray(self.tags, index)[self.tface]
         self.tri = self.tface = None
         positions = np.zeros((self.count, 3))
         positions[self.gid] = self.xyz
         self.xyz = self.gid = None
         tri = _weld(tri, positions, self.q.snap)
-        tri = tri[(tri[:, 0] != tri[:, 1]) & (tri[:, 1] != tri[:, 2]) & (tri[:, 2] != tri[:, 0])]
-        tri = _drop_lines(tri, positions)
+        whole = (tri[:, 0] != tri[:, 1]) & (tri[:, 1] != tri[:, 2]) & (tri[:, 2] != tri[:, 0])
+        tri, owners = tri[whole], owners[whole]
+        tri, kept = _drop_lines(tri, positions)
+        self.owners = owners if kept is None else owners[kept]
         used = np.zeros(len(positions), bool)
         used[tri] = True
         return positions[used], (np.cumsum(used) - 1).astype(tri.dtype)[tri]

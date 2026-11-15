@@ -57,6 +57,38 @@ _TOKEN = re.compile(r"""\s*(?:
     )""", re.VERBOSE)
 
 
+_CODED = re.compile(r"\\X2\\((?:[0-9A-Fa-f]{4})*)\\X0\\|\\X4\\((?:[0-9A-Fa-f]{8})*)\\X0\\|\\X\\([0-9A-Fa-f]{2})|\\S\\(.)|\\P[A-Ia-i]\\|(\\\\)")
+
+
+def _uncode(m) -> str:
+    wide = m.group(1) if m.group(1) is not None else m.group(2)
+    if wide is not None:
+        width = 4 if m.group(1) is not None else 8
+        codes = [int(wide[i:i + width], 16) for i in range(0, len(wide), width)]
+        return "".join(chr(c) if c < 0x110000 else "?" for c in codes)
+    if m.group(3) is not None:
+        return chr(int(m.group(3), 16))
+    if m.group(4) is not None:
+        return chr(ord(m.group(4)) + 128) if ord(m.group(4)) < 128 else m.group(4)
+    return "\\" if m.group(5) else ""  # (\PA\ only says which alphabet \S\ draws from: Latin-1 is taken)
+
+
+def text(value) -> str:
+    """A string of a file as the characters it stands for. Part 21 keeps to a basic set and writes
+    the rest as codes (\\X2\\00E4\\X0\\, \\X\\E4, \\S\\d) and a backslash twice; files that hold UTF-8
+    as it is are read as that. Anything that is not a string gives no text."""
+    if not isinstance(value, str) or isinstance(value, Enum):
+        return ""
+    if not value.isascii():
+        try:
+            value = value.encode("latin-1").decode("utf-8")
+        except UnicodeError:
+            pass
+    if "\\" in value:
+        value = _CODED.sub(_uncode, value)
+    return "".join(c for c in value if c >= " " and c != "\x7f").strip()
+
+
 def parse_values(body: str) -> list[Typed]:
     """The entities of one instance, from the text after its '='."""
     stack: list[tuple[list, str | None]] = []

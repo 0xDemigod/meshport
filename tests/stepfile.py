@@ -4,6 +4,8 @@ system would export them (AP214 text, one product, units as asked)."""
 from __future__ import annotations
 
 import math
+import re
+from typing import NamedTuple
 
 UNITS = {
     "mm": "(LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT(.MILLI.,.METRE.))",
@@ -16,10 +18,22 @@ def num(x) -> str:
     return text if "." in text or "e" not in text else text.replace("e", ".e")
 
 
+class Part(NamedTuple):
+    """A product with its shape: its definition, its representation and the items that one holds (a list
+    that may still grow: the places of the parts put into it)."""
+    definition: str
+    shape: str
+    items: list
+    context: str
+
+
 class StepWriter:
     def __init__(self):
         self.lines: list[str] = []
         self.edges: dict = {}
+        self.open: dict = {}     # representations whose items may still grow: line number -> (text before, items, text after)
+        self.styled: list = []   # styled items, for the one presentation representation a file keeps them in
+        self.app = None
 
     def add(self, text: str) -> str:
         self.lines.append(text)
@@ -120,14 +134,122 @@ class StepWriter:
         return self.add(f"(GEOMETRIC_REPRESENTATION_CONTEXT(3) GLOBAL_UNIT_ASSIGNED_CONTEXT(({length},{angle})) "
                         "REPRESENTATION_CONTEXT('','3D'))")
 
-    def product(self, representation: str) -> None:
-        app = self.add("APPLICATION_CONTEXT('core data for automotive mechanical design processes')")
-        product = self.add(f"PRODUCT('part','part','',({self.add(f'PRODUCT_CONTEXT({chr(39)}{chr(39)},{app},{chr(39)}mechanical{chr(39)})')}))")
+    def product(self, representation: str, name: str = "part", ident: str | None = None) -> str:
+        """A product that owns the representation; gives its definition."""
+        q = "'"
+        if self.app is None:
+            self.app = self.add("APPLICATION_CONTEXT('core data for automotive mechanical design processes')")
+        app = self.app
+        context = self.add(f"PRODUCT_CONTEXT({q}{q},{app},{q}mechanical{q})")
+        product = self.add(f"PRODUCT({q}{name if ident is None else ident}{q},{q}{name}{q},{q}{q},({context}))")
         formation = self.add(f"PRODUCT_DEFINITION_FORMATION('','',{product})")
         frame = self.add(f"PRODUCT_DEFINITION_CONTEXT('part definition',{app},'design')")
         definition = self.add(f"PRODUCT_DEFINITION('design','',{formation},{frame})")
         shape = self.add(f"PRODUCT_DEFINITION_SHAPE('','',{definition})")
         self.add(f"SHAPE_DEFINITION_REPRESENTATION({shape},{representation})")
+        return definition
+
+    def part(self, items=(), name: str = "part", unit: str = "mm", kind: str | None = None, ident: str | None = None,
+             shape_name: str = "") -> Part:
+        """A product whose representation holds the items (solids, or nothing yet: an assembly)."""
+        context = self.context(unit)
+        items = [self.placement(), *items]
+        kind = kind or ("ADVANCED_BREP_SHAPE_REPRESENTATION" if len(items) > 1 else "SHAPE_REPRESENTATION")
+        shape = self.add("")
+        self.open[int(shape[1:]) - 1] = (f"{kind}('{shape_name}',(", items, f"),{context})")
+        return Part(self.product(shape, name, ident), shape, items, context)
+
+    def operator(self, origin=(0, 0, 0), x=(1, 0, 0), y=(0, 1, 0), z=(0, 0, 1), scale: float = 1.0, kind: str = "uniform") -> str:
+        """A placement that may also mirror and scale: a Cartesian transformation operator."""
+        axes = ",".join(self.direction(d) for d in (x, y))
+        if kind == "uniform":
+            return self.add(f"CARTESIAN_TRANSFORMATION_OPERATOR_3D('','',$,{axes},{self.point(origin)},{num(scale)},{self.direction(z)})")
+        return self.add(f"CARTESIAN_TRANSFORMATION_OPERATOR_3D_NON_UNIFORM('','',$,{axes},{self.point(origin)},{num(scale)},"
+                        f"{self.direction(z)},{num(2 * scale)},{num(3 * scale)})")
+
+    def use(self, parent: Part, child: Part, origin=(0, 0, 0), z=(0, 0, 1), x=(1, 0, 0), name: str = "", how: str = "relationship",
+            parent_first: bool = False, target: str | None = None, home=(0, 0, 0)) -> dict:
+        """child put into parent at a placement (origin, z, x; or target, a placement written already), the
+        child's own frame at home. how: "relationship" (a usage occurrence and two representations tied
+        by a transformation), "mapped" (a mapped item among the parent's items) or "both". Gives the
+        references of what was written, by kind."""
+        made = {}
+        target = target or self.placement(origin, z, x)
+        source = self.placement(home)
+        if how in ("relationship", "both"):
+            parent.items.append(target)
+            made["occurrence"] = self.add(f"NEXT_ASSEMBLY_USAGE_OCCURRENCE('{name or 'use'}','{name}','',{parent.definition},{child.definition},$)")
+            made["shape"] = self.add(f"PRODUCT_DEFINITION_SHAPE('Placement','Placement of an item',{made['occurrence']})")
+            if how == "relationship":
+                first, second = (parent.shape, child.shape) if parent_first else (child.shape, parent.shape)
+                moves = (target, source) if parent_first else (source, target)
+                made["transformation"] = self.add(f"ITEM_DEFINED_TRANSFORMATION('','',{moves[0]},{moves[1]})")
+                made["relationship"] = self.add(f"(REPRESENTATION_RELATIONSHIP('','',{first},{second}) REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION("
+                                                f"{made['transformation']}) SHAPE_REPRESENTATION_RELATIONSHIP())")
+                made["placed"] = self.add(f"CONTEXT_DEPENDENT_SHAPE_REPRESENTATION({made['relationship']},{made['shape']})")
+        if how in ("mapped", "both"):
+            made["map"] = self.add(f"REPRESENTATION_MAP({source},{child.shape})")
+            made["mapped"] = self.add(f"MAPPED_ITEM('{name}',{made['map']},{target})")
+            parent.items.append(made["mapped"])
+        return made
+
+    def colour(self, item: str, rgb=None, transparency: float | None = None, name: str = "", named: str | None = None,
+               overrides: str | None = None, context=None, rendering: bool = False) -> str:
+        """A styled item that gives item a surface colour: rgb, or one of the standard's named colours;
+        with a transparency through a rendering style; overriding another styled item, in a context."""
+        q = "'"
+        if named is not None:
+            colour = self.add(f"DRAUGHTING_PRE_DEFINED_COLOUR({q}{named}{q})")
+        else:
+            colour = self.add(f"COLOUR_RGB({q}{name}{q},{num(rgb[0])},{num(rgb[1])},{num(rgb[2])})")
+        styles = []
+        if not rendering:
+            fill = self.add(f"FILL_AREA_STYLE('',({self.add(f'FILL_AREA_STYLE_COLOUR({q}{q},{colour})')}))")
+            styles.append(self.add(f"SURFACE_STYLE_FILL_AREA({fill})"))
+        if transparency is not None or rendering:
+            see = f"({self.add(f'SURFACE_STYLE_TRANSPARENT({num(transparency)})')})" if transparency is not None else "()"
+            styles.append(self.add(f"SURFACE_STYLE_RENDERING_WITH_PROPERTIES(.NORMAL_SHADING.,{colour},{see})"))
+        side = self.add(f"SURFACE_SIDE_STYLE('',({','.join(styles)}))")
+        assignment = self.add(f"PRESENTATION_STYLE_ASSIGNMENT(({self.add(f'SURFACE_STYLE_USAGE(.BOTH.,{side})')}))")
+        if context is not None:
+            styled = self.add(f"CONTEXT_DEPENDENT_OVER_RIDING_STYLED_ITEM('',({assignment}),{item},{overrides},({','.join(context)}))")
+        elif overrides is not None:
+            styled = self.add(f"OVER_RIDING_STYLED_ITEM('',({assignment}),{item},{overrides})")
+        else:
+            styled = self.add(f"STYLED_ITEM('',({assignment}),{item})")
+        self.styled.append(styled)
+        return styled
+
+    def layer(self, name: str, items) -> str:
+        return self.add(f"PRESENTATION_LAYER_ASSIGNMENT('{name}','',({','.join(items)}))")
+
+    def hide(self, *items) -> str:
+        return self.add(f"INVISIBILITY(({','.join(items)}))")
+
+    def rename(self, ref: str, name: str) -> str:
+        """The instance written as ref, with its name (its first value, empty so far) set."""
+        at = int(ref[1:]) - 1
+        assert "('')" in self.lines[at] or "(''," in self.lines[at]
+        self.lines[at] = self.lines[at].replace("(''", f"('{name}'", 1)
+        return ref
+
+    def faces_of(self, solid: str) -> list[str]:
+        """The faces of a solid made by solid(), in the order they were given."""
+        shell = re.match(r"MANIFOLD_SOLID_BREP\('[^']*',(#\d+)\)", self.lines[int(solid[1:]) - 1]).group(1)
+        return re.findall(r"#\d+", self.lines[int(shell[1:]) - 1])
+
+    def text(self) -> bytes:
+        """The whole file as it stands."""
+        lines = list(self.lines)
+        for at, (before, items, after) in self.open.items():
+            lines[at] = before + ",".join(items) + after
+        if self.styled:
+            context = next(after[2:-1] for _, _, after in self.open.values()) if self.open else self.context("mm")
+            lines.append(f"MECHANICAL_DESIGN_GEOMETRIC_PRESENTATION_REPRESENTATION('',({','.join(self.styled)}),{context})")
+        body = "\n".join(f"#{i + 1}={line};" for i, line in enumerate(lines))
+        return ("ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION((''),'2;1');\nFILE_NAME('test','',(''),(''),'','','');\n"
+                "FILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }'));\nENDSEC;\nDATA;\n"
+                + body + "\nENDSEC;\nEND-ISO-10303-21;\n").encode("ascii")
 
     def file(self, items, unit: str = "mm", kind: str = "ADVANCED_BREP_SHAPE_REPRESENTATION", places=None) -> bytes:
         """The whole file: the items in one representation, owned by a product. places: put that
@@ -140,10 +262,7 @@ class StepWriter:
             mapped = [self.add(f"MAPPED_ITEM('',{source},{self.placement(p)})") for p in places]
             shape = self.add(f"SHAPE_REPRESENTATION('',({','.join(mapped)}),{context})")
         self.product(shape)
-        body = "\n".join(f"#{i + 1}={line};" for i, line in enumerate(self.lines))
-        return ("ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION((''),'2;1');\nFILE_NAME('test','',(''),(''),'','','');\n"
-                "FILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }'));\nENDSEC;\nDATA;\n"
-                + body + "\nENDSEC;\nEND-ISO-10303-21;\n").encode("ascii")
+        return self.text()
 
 
 def box(w: StepWriter, a: float, b: float, c: float, origin=(0.0, 0.0, 0.0)) -> str:

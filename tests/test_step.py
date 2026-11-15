@@ -242,6 +242,25 @@ for make, args in ((box, (3, 2, 1)), (cylinder, (5, 20)), (sphere, (7,)), (cone,
     files.append(w.file([make(w, *args)]))
 w = StepWriter()
 files.append(w.file([bump(w, 0.4)], kind="MANIFOLD_SURFACE_SHAPE_REPRESENTATION"))
+w = StepWriter()  # an assembly: a part used three times (one mirrored and hidden), colours, an override, a layer
+body = box(w, 3, 2, 1)
+block = w.part([body], "block")
+base = w.colour(body, (0.2, 0.4, 0.8), transparency=0.25)
+w.colour(w.faces_of(body)[5], (1.0, 1.0, 0.0), overrides=base)
+top = w.part([], "machine")
+w.use(top, block, (0, 0, 0), name="a")
+w.colour(body, (1.0, 0.0, 0.0), overrides=base, context=[w.use(top, block, (10, 0, 0), name="b")["shape"]])
+w.hide(w.colour(w.use(top, block, (20, 0, 0), name="c", how="both", target=w.operator(y=(0, -1, 0)))["mapped"], named="green"))
+w.layer("on", [body])
+files.append(w.text())
+w = StepWriter()  # assemblies inside assemblies, in three units
+pin = w.part([cylinder(w, 0.003, 0.002)], "pin", unit="metre")
+head = w.part([box(w, 1, 1, 1)], "head", unit="inch")
+top = w.part([], "machine")
+w.use(head, pin, (1, 2, 3), name="pin:1")
+w.use(top, head, (100, 0, 0), name="head:1", parent_first=True)
+w.use(top, head, (0, 200, 0), x=(0, 1, 0), name="head:2", how="mapped")
+files.append(w.text())
 rng = random.Random(21)
 read = refused = 0
 bad, slowest, start = [], 0.0, time.perf_counter()
@@ -276,7 +295,7 @@ def test_damaged_file_loop():
     # the child must load the meshport under test, not another copy that happens to be installed
     here = str(Path(meshport.__file__).resolve().parents[1])
     env = {**os.environ, "PYTHONPATH": os.pathsep.join(p for p in (here, os.environ.get("PYTHONPATH")) if p)}
-    proc = subprocess.Popen([sys.executable, "-c", _DAMAGE, "400"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+    proc = subprocess.Popen([sys.executable, "-c", _DAMAGE, "560"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                             text=True, cwd=TESTS, env=env)
     try:
         out, _ = proc.communicate(timeout=300)
