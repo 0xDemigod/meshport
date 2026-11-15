@@ -4,7 +4,8 @@
 
 The parts are not the ones the reader was fixed on: blocks with holes, bosses and rounded edges,
 turned profiles, heaps of primitives joined and cut, blocks cut by a free-form patch, extruded and
-turned spline profiles, each in millimetres, inches or metres. They are built with gmsh's geometry
+turned spline profiles, cones cut by planes (along their axis, along their side or across: the
+cuts are hyperbolas, parabolas and ellipses), each in millimetres, inches or metres. They are built with gmsh's geometry
 kernel (pip install gmsh), which also gives each part's volume and area (OUT_DIR/truth.json, in
 millimetres). A recipe the kernel can't build is drawn again from the next number; the same seed
 makes the same set.
@@ -16,14 +17,34 @@ import argparse
 import json
 import math
 import random
+import re
 import sys
 from pathlib import Path
 
 import gmsh
-from make_step_corpus import polygon_face, relabel
+from make_step_corpus import INCH, polygon_face
 
 occ = gmsh.model.occ
 UNITS = (("mm", 1.0), ("mm", 1.0), ("mm", 1.0), ("inch", 25.4), ("metre", 1000.0))
+
+
+def relabel(path: Path, unit: str) -> None:
+    """Give the file's lengths another unit (the numbers stay as they are), in every context the
+    file has: a part written with loose points or curves beside its solid has one for each."""
+    text = path.read_text(encoding="ascii")
+    top = max(int(n) for n in re.findall(r"#(\d+) ?=", text))
+
+    def other(found):
+        nonlocal top
+        if unit != "inch":
+            return f"#{found.group(1)} = ( LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT($,.METRE.) );"
+        top += 3
+        return INCH.format(found.group(1), top - 2, top - 1, top)
+
+    text, count = re.subn(r"#(\d+) = \( LENGTH_UNIT\(\) NAMED_UNIT\(\*\) SI_UNIT\(\.MILLI\.,\.METRE\.\) \);", other, text)
+    if not count:
+        raise SystemExit(f"{path.name}: no millimetre unit to replace")
+    path.write_text(text, encoding="ascii")
 
 
 def block(r: random.Random) -> None:
@@ -129,7 +150,27 @@ def spline_part(r: random.Random) -> None:
         occ.revolve([(2, occ.addPlaneSurface([loop]))], 0, 0, 0, 0, 0, 1, 2 * math.pi)
 
 
-RECIPES = (block, block, turned, heap, heap, patch_block, spline_part)
+def cut_cone(r: random.Random) -> None:
+    """A cone, whole or without its tip, with one or two slices taken off by planes: steeper than
+    its side (a hyperbola), along its side (a parabola) or flatter (an ellipse)."""
+    radius, height = r.uniform(8, 20), r.uniform(10, 30)
+    top = r.choice([0.0, 0.0, r.uniform(0.15, 0.5) * radius])
+    body = [(3, occ.addCone(0, 0, 0, 0, 0, height, radius, top))]
+    side = math.atan2(radius - top, height)  # how far the side leans off the axis
+    far = 4 * (radius + height)
+    for turn in r.sample([0.0, 0.5 * math.pi, math.pi, 1.5 * math.pi], r.randint(1, 2)):
+        kind = r.choice(["hyperbola", "parabola", "parabola", "ellipse"])
+        lean = {"hyperbola": r.uniform(0.0, 0.6) * side, "parabola": side, "ellipse": r.uniform(side + 0.2, 1.3)}[kind]
+        tool = occ.addBox(0, -far, -far, far, 2 * far, 2 * far)  # everything beyond the plane x = 0 ...
+        occ.rotate([(3, tool)], 0, 0, 0, 0, 1, 0, -lean)  # ... leant over, towards the tip, ...
+        occ.translate([(3, tool)], r.uniform(0.2, 0.7) * radius, 0, r.uniform(0.0, 0.3) * height)
+        occ.rotate([(3, tool)], 0, 0, 0, 0, 0, 1, turn)  # ... and brought round to one side of the cone
+        body, _ = occ.cut(body, [(3, tool)])
+    if r.random() < 0.3:
+        occ.cut(body, [(3, occ.addCylinder(0, 0, -1, 0, 0, height + 2, r.uniform(0.1, 0.3) * radius))])
+
+
+RECIPES = (block, block, turned, heap, heap, patch_block, spline_part, cut_cone, cut_cone)
 
 
 def build(seed: int, path: Path) -> dict | None:
