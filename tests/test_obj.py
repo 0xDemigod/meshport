@@ -129,6 +129,26 @@ def _read(text: str, tmp_path=None, mtl: str | None = None) -> meshport.Scene:
 QUAD = "v 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\n"
 
 
+def test_a_mesh_without_a_material_does_not_take_the_one_written_before_it(tmp_path):
+    """OBJ keeps a material until the next is named: a bare mesh after a painted one gets one of its own."""
+    from conftest import cube
+
+    from meshport import Material, Node, Scene
+    bare = cube()
+    bare.face_materials = None
+    moved = np.eye(4)
+    moved[:3, 3] = (5, 0, 0)
+    red, blue = Material("red", (1.0, 0.0, 0.0, 1.0)), Material("blue", (0.0, 0.0, 1.0, 1.0))
+    scene = Scene([Node("painted", mesh=cube(), materials=[red, blue]), Node("bare", moved, bare)])
+    meshport.save(scene, tmp_path / "two.obj")
+    back = {node.name: node for node, _ in meshport.load(tmp_path / "two.obj").walk() if node.mesh is not None}
+    assert sorted(back) == ["bare", "painted"]
+    assert sorted(m.name for m in back["painted"].materials) == ["blue", "red"]   # the control: these did come through
+    assert [m.base_color[:3] for m in back["bare"].materials] in ([], [(0.8, 0.8, 0.8)])
+    alone = Scene([Node("bare", moved, bare)])
+    assert [p.name for p in meshport.save(alone, tmp_path / "one.obj")] == ["one.obj"]   # no material at all: no .mtl made up
+
+
 def test_obj_is_detected_from_its_content():
     assert meshport.read(("# a comment\n\n" + QUAD + "f 1 2 3 4\n").encode()).meshes[0].face_sizes.tolist() == [4]
     assert meshport._sniff(b"solid cube\n") is None

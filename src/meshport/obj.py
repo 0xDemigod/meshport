@@ -454,6 +454,7 @@ def write_file(scene: Scene, path: str | os.PathLike) -> list[Path]:
     offsets = [1, 1, 1]  # OBJ indices are 1-based and global across objects
     used_names: set[str] = set()
     any_mesh = False
+    plain = None  # a material for meshes that have none, once some other mesh has one
     for node, world in scene.walk():
         mesh = node.mesh
         if mesh is None or not len(mesh.corners):
@@ -493,6 +494,11 @@ def write_file(scene: Scene, path: str | os.PathLike) -> list[Path]:
                 if id(mat) not in materials:
                     materials[id(mat)] = _name(mat.name or "material", set(materials.values()))
                 lines.append(f"usemtl {materials[id(mat)]}")
+            elif materials:  # OBJ keeps a material until the next is named: this mesh would take the last one's
+                if plain is None:
+                    plain = Material("default")
+                    materials[id(plain)] = _name("default", set(materials.values()))
+                lines.append(f"usemtl {materials[id(plain)]}")
             faces = np.nonzero(slots == slot)[0]
             lines.append("\n".join("f " + " ".join(tokens[starts[f]:starts[f] + sizes[f]]) for f in faces))
     if not any_mesh:
@@ -501,6 +507,8 @@ def write_file(scene: Scene, path: str | os.PathLike) -> list[Path]:
         lines.insert(1, f"mtllib {mtl_name}")
         mtl = []
         lookup = {id(m): m for node, _ in scene.walk() for m in node.materials}
+        if plain is not None:
+            lookup[id(plain)] = plain
         for mid, name in materials.items():
             mtl += _material(lookup[mid], name, path.parent, images, written)
         (path.parent / mtl_name).write_text("\n".join(mtl) + "\n", encoding="utf-8")
