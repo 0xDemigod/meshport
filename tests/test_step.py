@@ -450,3 +450,22 @@ def test_a_parabola_swept_into_a_solid(how, detail, close):
     # the control: the same check against the volume of a parabola a little wider must fail
     assert volume(tri) != pytest.approx(exact * 1.01, rel=close)
 
+
+
+def test_a_saved_stl_costs_little_memory_a_triangle(tmp_path):
+    """Numbers of points and triangles are held in four bytes each, nothing is tabled for the whole
+    mesh at once, and the file is written a part at a time: under 150 bytes a triangle at the worst
+    moment (it was 214), which is what keeps a part with many round faces below gmsh's memory."""
+    import tracemalloc
+
+    data = solid(torus, 10, 3)
+    tracemalloc.start()
+    try:
+        meshport.save(step.read(data, detail="fine"), tmp_path / "torus.stl")
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    raw = (tmp_path / "torus.stl").read_bytes()
+    count = (len(raw) - 84) // 50
+    assert count > 100_000 and raw == meshport.write(step.read(data, detail="fine"), "stl")  # the same file either way
+    assert peak < 150 * count, f"{peak / count:.0f} bytes a triangle"

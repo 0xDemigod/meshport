@@ -160,5 +160,8 @@ def save(scene: Scene, path: str | os.PathLike, fmt: str | None = None, ascii: b
     if fmt in _USD:
         from . import usd
         return usd.write_file(scene, path, "usdc" if fmt == "usd" else fmt)
+    if fmt == "stl":
+        from . import stl
+        return stl.write_file(scene, path)
     path.write_bytes(write(scene, fmt, ascii))
     return [path]

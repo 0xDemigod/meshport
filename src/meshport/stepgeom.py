@@ -74,7 +74,7 @@ def nearest_param(func, lo: float, hi: float, targets: np.ndarray, grid: np.ndar
     t = np.linspace(lo, hi, 513) if grid is None else grid
     pts = func(t)
     best = np.empty(len(targets), np.int64)
-    rows = max(1, 2_000_000 // max(len(t), 1))
+    rows = max(1, 250_000 // max(len(t), 1))  # (a table of rows by len(t) points at a time: more only takes memory)
     for a in range(0, len(targets), rows):
         d = targets[a:a + rows, None, :] - pts[None]
         best[a:a + rows] = np.einsum("ijk,ijk->ij", d, d).argmin(1)

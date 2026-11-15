@@ -86,7 +86,7 @@ def child(engine: str, src: str, dst: str, detail: str) -> int:
             from meshport import step
             try:
                 scene = step.read(Path(src).read_bytes(), detail=detail)
-                Path(dst).write_bytes(meshport.write(scene, "stl"))
+                meshport.save(scene, dst)
             except meshport.MeshportError as e:
                 out["reason"], code = str(e), 3
         elif engine == "ref":
