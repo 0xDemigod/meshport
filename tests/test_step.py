@@ -144,10 +144,10 @@ def test_a_solid_the_file_keeps_twice_is_read_once():
 
 
 @pytest.mark.parametrize("old, new, name", [
-    (b"CYLINDRICAL_SURFACE('',", b"OFFSET_SURFACE('',", "OFFSET_SURFACE"),
+    (b"CYLINDRICAL_SURFACE('',", b"DEGENERATE_TOROIDAL_SURFACE('',", "DEGENERATE_TOROIDAL_SURFACE"),
     (b"CIRCLE('',", b"HYPERBOLA('',", "HYPERBOLA"),
-    (b"MANIFOLD_SOLID_BREP(", b"FACETED_BREP(", "FACETED_BREP"),
-    (b"EDGE_LOOP(", b"POLY_LOOP(", "POLY_LOOP"),
+    (b"MANIFOLD_SOLID_BREP(", b"CSG_SOLID(", "CSG_SOLID"),
+    (b"EDGE_LOOP(", b"EDGE_BASED_LOOP(", "EDGE_BASED_LOOP"),
 ])
 def test_unknown_entities_are_refused_by_name(old, new, name):
     data = solid(cylinder, 5, 20)
@@ -321,3 +321,32 @@ def test_no_triangle_lies_folded_over(make, args, surface):
     scene = step.read(solid(make, *args))
     assert welded_open_edges(scene) == 0
     assert area(triangles(scene)) == pytest.approx(surface * 1e-6, rel=1e-3)
+
+
+def test_shapes_held_as_triangles():
+    from stepfile import tessellated_box
+    w = StepWriter()
+    tri = triangles(step.read(w.file([tessellated_box(w, 30, 20, 10)], kind="TESSELLATED_SHAPE_REPRESENTATION")))
+    assert len(tri) == 12 and open_edges(tri) == 0
+    assert volume(tri) == pytest.approx(6000e-9)   # every face outward, the one wound backwards too
+
+
+def test_faceted_solid():
+    from stepfile import faceted_box
+    tri = triangles(step.read(solid(faceted_box, 30, 20, 10)))
+    assert len(tri) == 12 and open_edges(tri) == 0 and volume(tri) == pytest.approx(6000e-9)
+
+
+def test_offset_surface():
+    scene = step.read(solid(cylinder, 5, 20, offset=1.5))
+    tri = triangles(scene)
+    assert welded_open_edges(scene) == 0
+    assert volume(tri) == pytest.approx(math.pi * 25 * 20 * 1e-9, rel=1e-3)
+
+
+def test_a_solid_is_read_before_its_triangles():
+    """AP242 files often hold a part both ways: the exact one is the one read."""
+    from stepfile import tessellated_box
+    w = StepWriter()
+    both = w.file([box(w, 30, 20, 10), tessellated_box(w, 60, 40, 20)])
+    assert volume(triangles(step.read(both))) == pytest.approx(6000e-9)

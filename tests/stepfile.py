@@ -119,12 +119,15 @@ def box(w: StepWriter, a: float, b: float, c: float, origin=(0.0, 0.0, 0.0)) -> 
     return w.solid(faces)
 
 
-def cylinder(w: StepWriter, r: float, h: float, seam: bool = True) -> str:
+def cylinder(w: StepWriter, r: float, h: float, seam: bool = True, offset: float = 0.0) -> str:
     """seam: the side is one loop that runs up and down a seam (as most systems write it), or else
-    two loops, the bottom and the top circle."""
+    two loops, the bottom and the top circle. offset: the side is given as a surface that far off a
+    thinner cylinder."""
     a, b = w.vertex((r, 0, 0)), w.vertex((r, 0, h))
     bottom, top = w.circle(a, a, w.placement(), r), w.circle(b, b, w.placement((0, 0, h)), r)
-    side = w.add(f"CYLINDRICAL_SURFACE('',{w.placement()},{num(r)})")
+    side = w.add(f"CYLINDRICAL_SURFACE('',{w.placement()},{num(r - offset)})")
+    if offset:
+        side = w.add(f"OFFSET_SURFACE('',{side},{num(offset)},.F.)")
     if seam:
         line = w.line(a, b, (r, 0, 0), (r, 0, h))
         wall = w.face(side, [[(bottom, True), (line, True), (top, False), (line, False)]])
@@ -201,3 +204,41 @@ def bullnose(w: StepWriter, big: float, small: float, height: float) -> str:
         w.face(w.add(f"PLANE('',{w.placement((0, 0, -height), (0, 0, -1))})"), [[(c_foot, False)]]),
     ]
     return w.solid(faces)
+
+
+BOX_FACES = (((0, 1, 3, 2), (-1, 0, 0)), ((4, 6, 7, 5), (1, 0, 0)), ((0, 4, 5, 1), (0, -1, 0)), ((2, 3, 7, 6), (0, 1, 0)),
+             ((0, 2, 6, 4), (0, 0, -1)), ((1, 5, 7, 3), (0, 0, 1)))
+
+
+def tessellated_box(w: StepWriter, a: float, b: float, c: float) -> str:
+    """A box the file holds as triangles (AP242 tessellated geometry): strips, a fan and plain
+    triangles, one face wound backwards with only its normal to say which way it faces."""
+    corners = [(x, y, z) for x in (0, a) for y in (0, b) for z in (0, c)]
+    coords = w.add("COORDINATES_LIST('',8,(" + ",".join("(" + ",".join(num(v) for v in p) + ")" for p in corners) + "))")
+    faces = []
+    for k, (ring, normal) in enumerate(BOX_FACES):
+        points = ",".join(str(i + 1) for i in ring)
+        facing = "((" + ",".join(num(v) for v in normal) + "))"
+        if k < 3:
+            faces.append(w.add(f"COMPLEX_TRIANGULATED_FACE('',{coords},4,{facing},$,({points}),((1,2,4,3)),())"))
+        elif k == 3:
+            faces.append(w.add(f"COMPLEX_TRIANGULATED_FACE('',{coords},4,{facing},$,({points}),(),((1,2,3,4)))"))
+        elif k == 4:
+            faces.append(w.add(f"TRIANGULATED_FACE('',{coords},4,{facing},$,({points}),((1,2,3),(1,3,4)))"))
+        else:
+            faces.append(w.add(f"TRIANGULATED_FACE('',{coords},4,{facing},$,({points}),((3,2,1),(4,3,1)))"))
+    return w.add(f"TESSELLATED_SOLID('',({','.join(faces)}),$)")
+
+
+def faceted_box(w: StepWriter, a: float, b: float, c: float) -> str:
+    """A box as a faceted solid: flat faces whose bounds are lists of corner points."""
+    points = [w.point((x, y, z)) for x in (0, a) for y in (0, b) for z in (0, c)]
+    corners = [(x, y, z) for x in (0, a) for y in (0, b) for z in (0, c)]
+    faces = []
+    for ring, normal in BOX_FACES:
+        x = (0, 1, 0) if normal[0] else (1, 0, 0)
+        plane = w.add(f"PLANE('',{w.placement(corners[ring[0]], normal, x)})")
+        loop = w.add(f"POLY_LOOP('',({','.join(points[i] for i in ring)}))")
+        bound = w.add(f"FACE_OUTER_BOUND('',{loop},.T.)")
+        faces.append(w.add(f"FACE_SURFACE('',({bound}),{plane},.T.)"))
+    return w.add(f"FACETED_BREP('',{w.add('CLOSED_SHELL(' + chr(39) * 2 + ',(' + ','.join(faces) + '))')})")

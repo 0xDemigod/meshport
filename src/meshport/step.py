@@ -30,6 +30,7 @@ from .stepgeom import (
     Cylinder,
     Extrusion,
     Line,
+    Offset,
     Plane,
     Quality,
     Revolution,
@@ -49,11 +50,13 @@ MAX_DEPTH = 32              # assemblies inside assemblies, curves that stand fo
 
 _PREFIX = {"EXA": 1e18, "PETA": 1e15, "TERA": 1e12, "GIGA": 1e9, "MEGA": 1e6, "KILO": 1e3, "HECTO": 1e2, "DECA": 1e1,
            "DECI": 1e-1, "CENTI": 1e-2, "MILLI": 1e-3, "MICRO": 1e-6, "NANO": 1e-9, "PICO": 1e-12, "FEMTO": 1e-15, "ATTO": 1e-18}
-_SOLIDS = ("MANIFOLD_SOLID_BREP", "BREP_WITH_VOIDS", "SHELL_BASED_SURFACE_MODEL")
+_SOLIDS = ("MANIFOLD_SOLID_BREP", "BREP_WITH_VOIDS", "FACETED_BREP", "TESSELLATED_SOLID", "SHELL_BASED_SURFACE_MODEL",
+           "TESSELLATED_SHELL")  # what a file may hold as its shape: the first kind found here is the one read
+_TRIANGLES = ("TESSELLATED_SOLID", "TESSELLATED_SHELL")
 # shapes a representation can hold that this reader has no triangles for
-_UNREAD = ("FACETED_BREP", "CSG_SOLID", "BOOLEAN_RESULT", "EXTRUDED_AREA_SOLID", "REVOLVED_AREA_SOLID", "SWEPT_DISK_SOLID",
+_UNREAD = ("CSG_SOLID", "BOOLEAN_RESULT", "EXTRUDED_AREA_SOLID", "REVOLVED_AREA_SOLID", "SWEPT_DISK_SOLID",
            "SOLID_REPLICA", "BLOCK", "SPHERE", "TORUS", "RIGHT_CIRCULAR_CYLINDER", "RIGHT_CIRCULAR_CONE", "HALF_SPACE_SOLID",
-           "FACE_BASED_SURFACE_MODEL", "TESSELLATED_SOLID", "TESSELLATED_SHELL", "EXTRUDED_FACE_SOLID", "REVOLVED_FACE_SOLID")
+           "FACE_BASED_SURFACE_MODEL", "EXTRUDED_FACE_SOLID", "REVOLVED_FACE_SOLID")
 _IMPLIED = {"QUASI_UNIFORM": "QUASI", "BEZIER": "BEZIER", "UNIFORM": "UNIFORM"}
 _UP = np.array([[1.0, 0, 0, 0], [0, 0, 1, 0], [0, -1, 0, 0], [0, 0, 0, 1]])  # CAD's Z up -> the scene's Y up
 
@@ -218,6 +221,8 @@ class _Reader:
             got = Extrusion(self._curve(a[1])[0], self._vector(a[2]))
         elif name == "RECTANGULAR_TRIMMED_SURFACE":
             got = self._surface(a[1], depth + 1)
+        elif name == "OFFSET_SURFACE":
+            got = Offset(self._surface(a[1], depth + 1), float(a[2]))
         elif _is_spline(name, "SURFACE"):
             base, rest, weights, kind = self._spline_parts(inst, "SURFACE", 7)
             pu, pv = int(base[0]), int(base[1])
@@ -380,11 +385,11 @@ class _Reader:
             if any(seen for seen, _ in found.values()):
                 break
         out = [(item, list(seen.values()), units) for item, (seen, units) in found.items() if seen]
-        if any(f[item].name != "SHELL_BASED_SURFACE_MODEL" for item, _, _ in out):
-            # loose surfaces next to solids are construction and datum geometry, not the part (gmsh, which
-            # takes only the solids of such a file, leaves them out as well)
-            out = [row for row in out if f[row[0]].name != "SHELL_BASED_SURFACE_MODEL"]
-        return out
+        # Solids before surfaces, exact shapes before triangles: loose surfaces next to solids are
+        # construction and datum geometry, not the part (gmsh, which takes only the solids of such a
+        # file, leaves them out as well), and triangles next to a solid are the same shape again.
+        ranks = [(0 if name in _SOLIDS[:3] else _SOLIDS.index(name)) for name in (f[item].name for item, _, _ in out)]
+        return [row for row, rank in zip(out, ranks) if rank == min(ranks)]
 
     def _which_is_part(self, relationship, first, second):
         """Of the two representations an assembly link joins, (the part's, the assembly's)."""
@@ -451,6 +456,12 @@ class _Reader:
                     loose.append(loop.args[1])
                     corners.add(loop.args[1])
                     continue
+                if loop.name == "POLY_LOOP":  # a faceted solid: the corners themselves, straight edges between
+                    points = list(loop.args[1]) if b.args[2] == "T" else list(loop.args[1])[::-1]
+                    for point in points:
+                        boxes.append(self._point(point)[None])
+                    loops.append(("points", points))
+                    continue
                 if loop.name != "EDGE_LOOP":
                     raise _unread(loop.name)
                 edges = []
@@ -477,6 +488,53 @@ class _Reader:
             raise MeshportError("This STEP file has a solid without any points")
         stacked = np.concatenate(boxes)
         return out, stacked.min(0), stacked.max(0)
+
+    def _tessellated(self, ref) -> tuple[np.ndarray, np.ndarray]:
+        """(positions, triangles) of a shape the file holds as triangles already (AP242's tessellated
+        geometry): the faces' strips and fans opened out, each triangle turned to face the way its
+        normals say."""
+        lists: dict = {}
+        positions, triangles, count = [], [], 0
+        for face in self.f[ref].args[1]:
+            fi = self.f[face]
+            if fi.name not in ("TRIANGULATED_FACE", "COMPLEX_TRIANGULATED_FACE", "TRIANGULATED_SURFACE_SET",
+                               "COMPLEX_TRIANGULATED_SURFACE_SET"):
+                raise _unread(fi.name)
+            a = fi.args if "FACE" in fi.name else [*fi.args[:4], None, *fi.args[4:]]  # (a set has no link to a face)
+            if a[1] not in lists:
+                pts = np.array(self.f[a[1]].args[2], np.float64)
+                if pts.ndim != 2 or pts.shape[1] != 3 or not np.isfinite(pts).all():
+                    raise ValueError(f"#{a[1]} is not a list of points")
+                self.budget.spend(len(pts))
+                lists[a[1]] = (count, pts)
+                positions.append(pts)
+                count += len(pts)
+            base, pts = lists[a[1]]
+            if fi.name.startswith("COMPLEX"):
+                tri = [(s[k + k % 2], s[k + 1 - k % 2], s[k + 2]) for s in a[6] for k in range(len(s) - 2)]
+                tri += [(fan[0], fan[k], fan[k + 1]) for fan in a[7] for k in range(1, len(fan) - 1)]
+            else:
+                tri = a[6]
+            tri = np.array(tri, np.int64).reshape(-1, 3) - 1
+            index = np.array(a[5], np.int64) - 1 if a[5] else np.arange(len(pts))
+            if len(tri) and (tri.min() < 0 or tri.max() >= len(index) or index.min() < 0 or index.max() >= len(pts)):
+                raise ValueError(f"#{face} points past its list of points")
+            normals = np.array(a[3], np.float64).reshape(-1, 3) if a[3] else np.zeros((0, 3))
+            corners = pts[index[tri]]
+            facing = np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0])
+            if len(normals) == len(index):
+                against = np.einsum("ij,ij->i", facing, normals[tri].sum(1)) < 0
+            elif len(normals) == 1:
+                against = facing @ normals[0] < 0
+            else:
+                against = np.zeros(len(tri), bool)
+            tri[against] = tri[against][:, ::-1]
+            triangles.append(index[tri] + base)
+        if not positions:
+            raise MeshportError("This STEP file has a tessellated shape without any points")
+        tri = np.concatenate(triangles)
+        tri = tri[(tri[:, 0] != tri[:, 1]) & (tri[:, 1] != tri[:, 2]) & (tri[:, 2] != tri[:, 0])]
+        return np.concatenate(positions), tri
 
     def _vertex_point(self, ref) -> np.ndarray:
         inst = self.f[ref]
@@ -508,9 +566,21 @@ class _Reader:
                 got = edges[ref] = (np.concatenate([[g0], mesher.new_points(len(pts) - 2), [g1]]), pts)
             return got
 
+        corners: dict = {}
+
+        def corner(ref):
+            got = corners.get(ref)
+            if got is None:
+                got = corners[ref] = (mesher.new_points(1)[0], self._point(ref))
+            return got
+
         for surface, turned, loops, loose, same in faces:
             segs = []
             for loop in loops:
+                if loop and loop[0] == "points":
+                    ends = [corner(ref) for ref in loop[1]]
+                    segs.append([(np.array([g0, g1]), np.stack([p0, p1])) for (g0, p0), (g1, p1) in zip(ends, ends[1:] + ends[:1])])
+                    continue
                 segs.append([edge(ref) if forward else tuple(x[::-1] for x in edge(ref)) for ref, forward in loop])
             mesher.face(surface, turned, segs, [vertex(v) for v in loose], same)
         return mesher.finish()
@@ -519,7 +589,11 @@ class _Reader:
         ready, low, high = [], [], []
         for item, placements, (scale, angle) in self._structure():
             self.angle = angle
-            faces, lo, hi = self._topology(self._solid(item))
+            if self.f[item].name in _TRIANGLES:
+                faces = self._tessellated(item)
+                lo, hi = faces[0].min(0), faces[0].max(0)
+            else:
+                faces, lo, hi = self._topology(self._solid(item))
             box = np.array([[x, y, z] for x in (lo[0], hi[0]) for y in (lo[1], hi[1]) for z in (lo[2], hi[2])]) * scale
             for m in placements:
                 moved = box @ m[:3, :3].T + m[:3, 3]
@@ -533,7 +607,7 @@ class _Reader:
         for n, (item, faces, placements, scale) in enumerate(ready):
             # as close to the surface as gmsh comes at this detail on the part's largest curves
             q = Quality(size / (4 * self.share ** 2) / scale, self.steps, size / 5000 / scale)
-            positions, tri = self._mesh(faces, q)
+            positions, tri = faces if self.f[item].name in _TRIANGLES else self._mesh(faces, q)
             if not np.isfinite(positions).all():
                 raise ValueError("points without a place")
             if not len(tri):

@@ -572,6 +572,35 @@ class BSplineSurface(Surface):
         return np.stack([flat.min(0), flat.max(0)])
 
 
+class Offset(Surface):
+    """A surface a fixed distance off another, along the other's normals."""
+    wavy = True
+
+    def __init__(self, basis, distance: float):
+        if not math.isfinite(distance):
+            raise ValueError("an offset surface without a distance")
+        self.basis, self.d = basis, float(distance)
+        self.period, self.span, self.flat, self.full = basis.period, basis.span, basis.flat, basis.full
+        self.kind = "plane" if basis.flat else "offset surface"
+        self.poles = tuple((fixed, value, self._at(fixed, value)) for fixed, value, _ in basis.poles)
+
+    def _at(self, fixed, value):
+        uv = np.zeros((1, 2))
+        uv[0, fixed] = value
+        return self.evaluate(uv)[0]
+
+    def evaluate(self, uv):
+        point, normal = self.basis.point_normal(np.asarray(uv, np.float64))
+        return point + self.d * normal
+
+    def invert(self, p):
+        return self.basis.invert(np.asarray(p, np.float64))  # the nearest point of the other surface lies straight below
+
+    def box(self):
+        b = self.basis.box()
+        return b if not len(b) else np.stack([b[0] - abs(self.d), b[1] + abs(self.d)])
+
+
 class Revolution(Surface):
     """A curve turned about an axis: u is the angle, v the curve's own parameter."""
     wavy, kind = True, "surface of revolution"
