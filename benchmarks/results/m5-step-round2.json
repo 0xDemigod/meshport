@@ -60,16 +60,16 @@
     "watertight: pass": 49,
     "watertight: fail": 0,
     "watertight: not tested": 0,
-    "volume_check: pass": 18,
-    "volume_check: fail": 29,
+    "volume_check: pass": 32,
+    "volume_check: fail": 15,
     "volume_check: not tested": 2,
-    "exact_check: pass": 4,
-    "exact_check: fail": 14,
+    "exact_check: pass": 9,
+    "exact_check: fail": 9,
     "exact_check: not tested": 31,
     "distance_check: pass": 46,
     "distance_check: fail": 0,
     "distance_check: not tested": 3,
-    "seconds_median": 0.3835360999801196
+    "seconds_median": 0.40327770001022145
    },
    "gmsh": {
     "parts": 49,
@@ -107,9 +107,9 @@
    },
    "versus_gmsh": {
     "volume_off": {
-     "win": 16,
-     "tie": 5,
-     "loss": 7,
+     "win": 24,
+     "tie": 3,
+     "loss": 1,
      "not tested": 21
     },
     "distance_worst": {
@@ -119,14 +119,14 @@
      "not tested": 22
     },
     "triangles": {
-     "win": 24,
+     "win": 23,
      "tie": 0,
-     "loss": 4,
+     "loss": 5,
      "not tested": 21
     },
     "seconds": {
-     "win": 48,
-     "tie": 0,
+     "win": 46,
+     "tie": 2,
      "loss": 1,
      "not tested": 0
     },
@@ -139,7 +139,7 @@
    },
    "speed_gmsh": {
     "both_opened": 28,
-    "ours_median": 0.2783796000003349,
+    "ours_median": 0.29629740002565086,
     "theirs_median": 0.41947455002809875,
     "slower_than_twice": [],
     "more_memory": [],
@@ -150,32 +150,20 @@
      "cross_pipes",
      "cylinder",
      "elbow",
-     "many_faces",
-     "nist_ctc_05_asme1_ap242-e1",
-     "nist_ftc_11_asme1_rb",
-     "plate_holes",
-     "plate_inch",
-     "sphere_flat",
-     "spline_prism",
-     "spline_vase",
-     "torus"
-    ],
-    "volume_fails_worse": [
-     "nist_ctc_03_asme1_ap242-e2",
-     "nist_ctc_03_asme1_rc",
-     "nist_ftc_09_asme1_ap242-e1",
-     "nist_ftc_09_asme1_rd",
      "nist_ftc_10_asme1_rb",
      "nist_ftc_11_asme1_ap242-e2",
-     "nist_stc_09_asme1_ap242-e3",
-     "revolved"
-    ]
+     "nist_ftc_11_asme1_rb",
+     "sphere_flat",
+     "spline_prism",
+     "torus"
+    ],
+    "volume_fails_worse": []
    },
    "versus_gmsh2": {
     "volume_off": {
-     "win": 27,
+     "win": 40,
      "tie": 5,
-     "loss": 15,
+     "loss": 2,
      "not tested": 2
     },
     "distance_worst": {
@@ -185,14 +173,14 @@
      "not tested": 3
     },
     "triangles": {
-     "win": 41,
+     "win": 40,
      "tie": 0,
-     "loss": 6,
+     "loss": 7,
      "not tested": 2
     },
     "seconds": {
-     "win": 48,
-     "tie": 0,
+     "win": 46,
+     "tie": 2,
      "loss": 1,
      "not tested": 0
     },
@@ -205,13 +193,12 @@
    },
    "speed_gmsh2": {
     "both_opened": 47,
-    "ours_median": 0.3835360999801196,
+    "ours_median": 0.40327770001022145,
     "theirs_median": 1.3896390000008978,
     "slower_than_twice": [],
     "more_memory": [],
     "no_worse_on_distance_fails": [],
     "volume_fails_no_worse": [
-     "block_fillet",
      "branch_pipe",
      "capsule",
      "cone_apex",
@@ -219,30 +206,16 @@
      "cross_pipes",
      "cylinder",
      "elbow",
-     "many_faces",
-     "nist_ctc_05_asme1_ap242-e1",
-     "nist_ctc_05_asme1_rd",
-     "nist_ftc_10_asme1_ap242-e2",
+     "nist_ftc_10_asme1_rb",
+     "nist_ftc_11_asme1_ap242-e2",
      "nist_ftc_11_asme1_rb",
-     "plate_holes",
-     "plate_inch",
+     "nist_stc_10_asme1_ap242-e2",
      "sphere",
      "sphere_flat",
      "spline_prism",
-     "spline_vase",
      "torus"
     ],
-    "volume_fails_worse": [
-     "nist_ctc_03_asme1_ap242-e2",
-     "nist_ctc_03_asme1_rc",
-     "nist_ftc_09_asme1_ap242-e1",
-     "nist_ftc_09_asme1_rd",
-     "nist_ftc_10_asme1_rb",
-     "nist_ftc_11_asme1_ap242-e2",
-     "nist_stc_09_asme1_ap242-e3",
-     "nist_stc_10_asme1_ap242-e2",
-     "revolved"
-    ]
+    "volume_fails_worse": []
    }
   },
   "normal": {
@@ -261,7 +234,7 @@
     "distance_check: pass": 46,
     "distance_check: fail": 0,
     "distance_check: not tested": 3,
-    "seconds_median": 0.4560060999938287
+    "seconds_median": 0.4552445999579504
    },
    "gmsh": {
     "parts": 49,
@@ -317,8 +290,8 @@
      "not tested": 21
     },
     "seconds": {
-     "win": 45,
-     "tie": 3,
+     "win": 47,
+     "tie": 1,
      "loss": 1,
      "not tested": 0
     },
@@ -331,7 +304,7 @@
    },
    "speed_gmsh": {
     "both_opened": 28,
-    "ours_median": 0.3174216500192415,
+    "ours_median": 0.31699990000925027,
     "theirs_median": 0.5126135500031523,
     "slower_than_twice": [],
     "more_memory": [],
@@ -359,8 +332,8 @@
      "not tested": 2
     },
     "seconds": {
-     "win": 46,
-     "tie": 2,
+     "win": 47,
+     "tie": 1,
      "loss": 1,
      "not tested": 0
     },
@@ -373,7 +346,7 @@
    },
    "speed_gmsh2": {
     "both_opened": 47,
-    "ours_median": 0.4560060999938287,
+    "ours_median": 0.4552445999579504,
     "theirs_median": 2.6466763999778777,
     "slower_than_twice": [],
     "more_memory": [],
@@ -398,7 +371,7 @@
     "distance_check: pass": 46,
     "distance_check: fail": 0,
     "distance_check: not tested": 3,
-    "seconds_median": 0.6784365000203252
+    "seconds_median": 0.6647165999747813
    },
    "gmsh": {
     "parts": 49,
@@ -468,7 +441,7 @@
    },
    "speed_gmsh": {
     "both_opened": 26,
-    "ours_median": 0.5544778000039514,
+    "ours_median": 0.5379237500019372,
     "theirs_median": 1.7674624999926891,
     "slower_than_twice": [],
     "more_memory": [],
@@ -510,7 +483,7 @@
    },
    "speed_gmsh2": {
     "both_opened": 44,
-    "ours_median": 0.6699699000164401,
+    "ours_median": 0.6529424999898765,
     "theirs_median": 7.7739437999844085,
     "slower_than_twice": [],
     "more_memory": [],
@@ -521,7 +494,7 @@
   }
  },
  "sizes": {
-  "new_code_bytes": 126113,
+  "new_code_bytes": 126879,
   "gmsh_bytes": 147943433,
   "gmsh_version": "4.15.2"
  },
@@ -561,30 +534,30 @@
        0
       ],
       "retried": false,
-      "seconds": 0.24954370001796633,
-      "peak_mb": 39.71875,
-      "triangles": 818,
+      "seconds": 0.26909679995151237,
+      "peak_mb": 39.95703125,
+      "triangles": 1868,
       "open_edges": 0,
       "watertight": "pass",
-      "volume": 5797.178580012421,
-      "area": 1987.2144632278125,
-      "volume_check": "fail",
+      "volume": 5801.376310570554,
+      "area": 1988.4784388113926,
+      "volume_check": "pass",
       "distance_check": "pass",
-      "exact_check": "fail",
-      "volume_off": 0.1295077463346456,
-      "area_off": 0.1124334508931103,
-      "volume_off_exact": 0.12950774633489595,
+      "exact_check": "pass",
+      "volume_off": 0.057191634039186603,
+      "area_off": 0.04889957090301316,
+      "volume_off_exact": 0.05719163403943715,
       "distance_to_reference": {
-       "median": 2.18708283831794e-16,
-       "p95": 0.04197492005609594,
-       "worst": 0.0626859314908856
+       "median": 2.4394778935977864e-16,
+       "p95": 0.017217553630187746,
+       "worst": 0.022771204456988874
       },
       "distance_from_reference": {
        "median": 1.8435181756855085e-16,
-       "p95": 0.04188755109730687,
-       "worst": 0.06349181134706519
+       "p95": 0.017089258261794315,
+       "worst": 0.02395804963131872
       },
-      "distance_worst": 0.06349181134706519
+      "distance_worst": 0.02395804963131872
      },
      "gmsh": {
       "opened": false,
@@ -655,8 +628,8 @@
        0
       ],
       "retried": false,
-      "seconds": 0.2641630999860354,
-      "peak_mb": 40.97265625,
+      "seconds": 0.2650664999964647,
+      "peak_mb": 41.05859375,
       "triangles": 4476,
       "open_edges": 0,
       "watertight": "pass",
@@ -751,8 +724,8 @@
        0
       ],
       "retried": false,
-      "seconds": 0.3377388000371866,
-      "peak_mb": 44.69140625,
+      "seconds": 0.30945570004405454,
+      "peak_mb": 44.34375,
       "triangles": 19614,
       "open_edges": 0,
       "watertight": "pass",
@@ -873,8 +846,8 @@
        0
       ],
       "retried": false,
-      "seconds": 0.22135680000064895,
-      "peak_mb": 36.93359375,
+      "seconds": 0.2307388000190258,
+      "peak_mb": 37.015625,
       "triangles": 12,
       "open_edges": 0,
       "watertight": "pass",
@@ -984,8 +957,8 @@
        0
       ],
       "retried": false,
-      "seconds": 0.21790549997240305,
-      "peak_mb": 37.01171875,
+      "seconds": 0.224068499985151,
+      "peak_mb": 37.06640625,
       "triangles": 12,
       "open_edges": 0,
       "watertight": "pass",
@@ -1097,8 +1070,8 @@
        0
       ],
       "retried": false,
-      "seconds": 0.25876810000045225,
-      "peak_mb": 36.91015625,
+      "seconds": 0.23798710003029555,
+      "peak_mb": 37.0625,
       "triangles": 12,
       "open_edges": 0,
       "watertight": "pass",
@@ -1236,8 +1209,8 @@
        0
       ],
       "retried": false,
-      "seconds": 0.2178762000403367,
-      "peak_mb": 36.890625,
+      "seconds": 0.229843900015112,
+      "peak_mb": 37.04296875,
       "triangles": 12,
       "open_edges": 0,
       "watertight": "pass",
@@ -1347,8 +1320,8 @@
        0
       ],
       "retried": false,
-      "seconds": 0.22264310001628473,
-      "peak_mb": 37.06640625,
+      "seconds": 0.21623459999682382,
+      "peak_mb": 37.01953125,
       "triangles": 12,
       "open_edges": 0,
       "watertight": "pass",
@@ -1460,8 +1433,8 @@
        0
       ],
       "retried": false,
-      "seconds": 0.30769680003868416,
-      "peak_mb": 36.98828125,
+      "seconds": 0.2135511999949813,
+      "peak_mb": 37.06640625,
       "triangles": 12,
       "open_edges": 0,
       "watertight": "pass",
@@ -1599,29 +1572,29 @@
        0
       ],
       "retried": false,
-      "seconds": 0.27983970002969727,
-      "peak_mb": 39.125,
-      "triangles": 420,
+      "seconds": 0.3050139000406489,
+      "peak_mb": 39.6015625,
+      "triangles": 526,
       "open_edges": 0,
       "watertight": "pass",
-      "volume": 1360.6278765663947,
-      "area": 833.1790941887002,
+      "volume": 1364.6820964430506,
+      "area": 834.2192029860472,
       "volume_check": "fail",
       "distance_check": "pass",
       "exact_check": "not tested",
-      "volume_off": 0.502747596003232,
-      "area_off": 0.2089664279424732,
+      "volume_off": 0.20627877795513327,
+      "area_off": 0.08439113238046243,
       "distance_to_reference": {
-       "median": 0.02345933570439697,
-       "p95": 0.057272818505155136,
-       "worst": 0.06024339927999785
+       "median": 0.008020100861289401,
+       "p95": 0.021850582312011372,
+       "worst": 0.024224680543599157
       },
       "distance_from_reference": {
-       "median": 0.02307807689185208,
-       "p95": 0.05732589762482349,
-       "worst": 0.060322660151092215
+       "median": 0.007952509536077715,
+       "p95": 0.02186870414947277,
+       "worst": 0.024018307602730524
       },
-      "distance_worst": 0.060322660151092215
+      "distance_worst": 0.024224680543599157
      },
      "gmsh": {
       "opened": true,
@@ -1707,8 +1680,8 @@
        0
       ],
       "retried": false,
-      "seconds": 0.27300929999910295,
-      "peak_mb": 39.79296875,
+      "seconds": 0.27122809999855235,
+      "peak_mb": 39.671875,
       "triangles": 698,
       "open_edges": 0,
       "watertight": "pass",
@@ -1817,8 +1790,8 @@
        0
       ],
       "retried": false,
-      "seconds": 0.3565736999735236,
-      "peak_mb": 41.1015625,
+      "seconds": 0.35143070004414767,
+      "peak_mb": 41.26953125,
       "triangles": 1410,
       "open_edges": 0,
       "watertight": "pass",
@@ -1953,30 +1926,30 @@
        0
       ],
       "retried": false,
-      "seconds": 0.257718599983491,
-      "peak_mb": 39.83203125,
-      "triangles": 1384,
+      "seconds": 0.27172999997856095,
+      "peak_mb": 39.7265625,
+      "triangles": 3398,
       "open_edges": 0,
       "watertight": "pass",
-      "volume": 734.1873238072534,
-      "area": 451.6259175077588,
+      "volume": 735.9909926028148,
+      "area": 452.0811149894124,
       "volume_check": "fail",
       "distance_check": "pass",
       "exact_check": "fail",
-      "volume_off": 0.412322381256483,
-      "area_off": 0.16875388921714385,
-      "volume_off_exact": 0.41232238124912685,
+      "volume_off": 0.16766658195462336,
+      "area_off": 0.06813315409471875,
+      "volume_off_exact": 0.16766658194724915,
       "distance_to_reference": {
-       "median": 0.03466729192658335,
-       "p95": 0.05775108655099375,
-       "worst": 0.0699866044618786
+       "median": 0.012210191189026992,
+       "p95": 0.022651264142764856,
+       "worst": 0.02804577033301578
       },
       "distance_from_reference": {
-       "median": 0.03487643449486632,
-       "p95": 0.05765711105380066,
-       "worst": 0.07229588436298072
+       "median": 0.012166852688933388,
+       "p95": 0.022722129510717726,
+       "worst": 0.028482830235758188
       },
-      "distance_worst": 0.07229588436298072
+      "distance_worst": 0.028482830235758188
      },
      "gmsh": {
       "opened": false,
@@ -2047,8 +2020,8 @@
        0
       ],
       "retried": false,
-      "seconds": 0.29739650001283735,
-      "peak_mb": 40.015625,
+      "seconds": 0.25398320000385866,
+      "peak_mb": 40.140625,
       "triangles": 8322,
       "open_edges": 0,
       "watertight": "pass",
@@ -2143,8 +2116,8 @@
        0
       ],
       "retried": false,
-      "seconds": 0.37948449997929856,
-      "peak_mb": 48.79296875,
+      "seconds": 0.36339569999836385,
+      "peak_mb": 48.734375,
       "triangles": 36690,
       "open_edges": 0,
       "watertight": "pass",
@@ -2265,30 +2238,30 @@
        0
       ],
       "retried": false,
-      "seconds": 0.2348152999766171,
-      "peak_mb": 38.4921875,
-      "triangles": 98,
+      "seconds": 0.2402077000006102,
+      "peak_mb": 38.875,
+      "triangles": 154,
       "open_edges": 0,
       "watertight": "pass",
-      "volume": 375.99969928864795,
-      "area": 332.3623464650737,
+      "volume": 376.58353822589265,
+      "area": 332.6901755511177,
       "volume_check": "fail",
       "distance_check": "pass",
       "exact_check": "fail",
-      "volume_off": 0.26298209514839926,
-      "area_off": 0.1672168386966427,
-      "volume_off_exact": 0.2629820952424653,
+      "volume_off": 0.10811400709489656,
+      "area_off": 0.06874572604177201,
+      "volume_off_exact": 0.10811400718910866,
       "distance_to_reference": {
-       "median": 0.009809149145050959,
-       "p95": 0.04251138806609137,
-       "worst": 0.0509223172670793
+       "median": 0.0030617633561605836,
+       "p95": 0.01675327031198171,
+       "worst": 0.020634240882946474
       },
       "distance_from_reference": {
-       "median": 0.009635073758141979,
-       "p95": 0.042342264051055664,
-       "worst": 0.051139456948151474
+       "median": 0.0030185806936287147,
+       "p95": 0.016600751102058654,
+       "worst": 0.020902569774367354
       },
-      "distance_worst": 0.051139456948151474
+      "distance_worst": 0.020902569774367354
      },
      "gmsh": {
       "opened": false,
@@ -2359,8 +2332,8 @@
        0
       ],
       "retried": false,
-      "seconds": 0.24055119999684393,
-      "peak_mb": 38.875,
+      "seconds": 0.22139550000429153,
+      "peak_mb": 38.91015625,
       "triangles": 244,
       "open_edges": 0,
       "watertight": "pass",
@@ -2455,8 +2428,8 @@
        0
       ],
       "retried": false,
-      "seconds": 0.23331039998447523,
-      "peak_mb": 38.84375,
+      "seconds": 0.24630529998103157,
+      "peak_mb": 39.05859375,
       "triangles": 520,
       "open_edges": 0,
       "watertight": "pass",
@@ -2577,30 +2550,30 @@
        0
       ],
       "retried": false,
-      "seconds": 0.2198037999914959,
-      "peak_mb": 38.375,
-      "triangles": 154,
+      "seconds": 0.22292779997223988,
+      "peak_mb": 38.32421875,
+      "triangles": 242,
       "open_edges": 0,
       "watertight": "pass",
-      "volume": 542.8963042026846,
-      "area": 395.6529741268008,
+      "volume": 543.863326574503,
+      "area": 396.06360612456535,
       "volume_check": "fail",
       "distance_check": "pass",
       "exact_check": "fail",
-      "volume_off": 0.3023495383249084,
-      "area_off": 0.17626752028656306,
-      "volume_off_exact": 0.30234953825549254,
+      "volume_off": 0.12476524153039784,
+      "area_off": 0.07266456170164724,
+      "volume_off_exact": 0.12476524146085828,
       "distance_to_reference": {
-       "median": 0.01850666791717832,
-       "p95": 0.048750406686546,
-       "worst": 0.0553161558420267
+       "median": 0.006542606244993439,
+       "p95": 0.01922285713864106,
+       "worst": 0.02259548836250838
       },
       "distance_from_reference": {
-       "median": 0.018860236762703306,
-       "p95": 0.049402587052053734,
-       "worst": 0.055217414501366406
+       "median": 0.006719942397558814,
+       "p95": 0.01917235822109596,
+       "worst": 0.02251198101247069
       },
-      "distance_worst": 0.0553161558420267
+      "distance_worst": 0.02259548836250838
      },
      "gmsh": {
       "opened": true,
@@ -2688,8 +2661,8 @@
        0
       ],
       "retried": false,
-      "seconds": 0.2600057999952696,
-      "peak_mb": 38.5546875,
+      "seconds": 0.22419060004176572,
+      "peak_mb": 38.484375,
       "triangles": 384,
       "open_edges": 0,
       "watertight": "pass",
@@ -2801,8 +2774,8 @@
        0
       ],
       "retried": false,
-      "seconds": 0.2297153999679722,
-      "peak_mb": 38.64453125,
+      "seconds": 0.22179959999630228,
+      "peak_mb": 38.73046875,
       "triangles": 820,
       "open_edges": 0,
       "watertight": "pass",
@@ -2940,30 +2913,30 @@
        0
       ],
       "retried": false,
-      "seconds": 0.25207839999347925,
-      "peak_mb": 39.1875,
-      "triangles": 384,
+      "seconds": 0.26956779998727143,
+      "peak_mb": 39.21875,
+      "triangles": 612,
       "open_edges": 0,
       "watertight": "pass",
-      "volume": 2061.963385025118,
-      "area": 1149.2943277536838,
+      "volume": 2067.6616269190404,
+      "area": 1150.538394684993,
       "volume_check": "fail",
       "distance_check": "pass",
       "exact_check": "fail",
-      "volume_off": 0.4560391420596767,
-      "area_off": 0.18578415810071747,
-      "volume_off_exact": 0.4560391423375646,
+      "volume_off": 0.1809491127375624,
+      "area_off": 0.07773910627647102,
+      "volume_off_exact": 0.18094911301621822,
       "distance_to_reference": {
-       "median": 0.0206238442609407,
-       "p95": 0.04621077618925099,
-       "worst": 0.05730006995237383
+       "median": 0.005874689102947104,
+       "p95": 0.016956022341452995,
+       "worst": 0.023301004988910284
       },
       "distance_from_reference": {
-       "median": 0.020524527576651568,
-       "p95": 0.04682554893371441,
-       "worst": 0.057559765953461565
+       "median": 0.00615851507152645,
+       "p95": 0.017248282951191175,
+       "worst": 0.023964301179393837
       },
-      "distance_worst": 0.057559765953461565
+      "distance_worst": 0.023964301179393837
      },
      "gmsh": {
       "opened": true,
@@ -3051,8 +3024,8 @@
        0
       ],
       "retried": false,
-      "seconds": 0.2976346999639645,
-      "peak_mb": 39.5625,
+      "seconds": 0.29068209999240935,
+      "peak_mb": 39.58203125,
       "triangles": 964,
       "open_edges": 0,
       "watertight": "pass",
@@ -3164,8 +3137,8 @@
        0
       ],
       "retried": false,
-      "seconds": 0.3519895999925211,
-      "peak_mb": 40.203125,
+      "seconds": 0.37365339999087155,
+      "peak_mb": 40.66796875,
       "triangles": 2036,
       "open_edges": 0,
       "watertight": "pass",
@@ -3303,30 +3276,30 @@
        0
       ],
       "retried": false,
-      "seconds": 0.22813030000543222,
-      "peak_mb": 38.375,
-      "triangles": 160,
+      "seconds": 0.21609709999756888,
+      "peak_mb": 38.4453125,
+      "triangles": 252,
       "open_edges": 0,
       "watertight": "pass",
-      "volume": 1564.6551833400354,
-      "area": 784.1693956244244,
+      "volume": 1568.2742507295814,
+      "area": 784.8936575565654,
       "volume_check": "fail",
       "distance_check": "pass",
       "exact_check": "fail",
-      "volume_off": 0.3909573348310476,
-      "area_off": 0.15645157199628562,
-      "volume_off_exact": 0.3909573348310476,
+      "volume_off": 0.16056034905947716,
+      "area_off": 0.0642356787214737,
+      "volume_off_exact": 0.16056034905947716,
       "distance_to_reference": {
-       "median": 0.0342630926029779,
-       "p95": 0.057497506241604816,
-       "worst": 0.059800108398815964
+       "median": 0.012941078245877551,
+       "p95": 0.02272988471857976,
+       "worst": 0.024569445072907533
       },
       "distance_from_reference": {
-       "median": 0.03425881788880598,
-       "p95": 0.057441755157589446,
-       "worst": 0.05982330231043804
+       "median": 0.013155488927021366,
+       "p95": 0.022704948125898083,
+       "worst": 0.02455439272200107
       },
-      "distance_worst": 0.05982330231043804
+      "distance_worst": 0.024569445072907533
      },
      "gmsh": {
       "opened": true,
@@ -3414,8 +3387,8 @@
        0
       ],
       "retried": false,
-      "seconds": 0.23485710000386462,
-      "peak_mb": 38.33984375,
+      "seconds": 0.22683080000570044,
+      "peak_mb": 38.4765625,
       "triangles": 400,
       "open_edges": 0,
       "watertight": "pass",
@@ -3527,8 +3500,8 @@
        0
       ],
       "retried": false,
-      "seconds": 0.2211502999998629,
-      "peak_mb": 38.53125,
+      "seconds": 0.22252529999241233,
+      "peak_mb": 38.7578125,
       "triangles": 848,
       "open_edges": 0,
       "watertight": "pass",
@@ -3666,30 +3639,30 @@
        0
       ],
       "retried": false,
-      "seconds": 0.2661247000214644,
-      "peak_mb": 38.671875,
-      "triangles": 2902,
+      "seconds": 0.25959400000283495,
+      "peak_mb": 39.3515625,
+      "triangles": 6430,
       "open_edges": 0,
       "watertight": "pass",
-      "volume": 443.15973282294135,
-      "area": 352.14397175448914,
+      "volume": 443.63109338345225,
+      "area": 352.41440538073266,
       "volume_check": "fail",
       "distance_check": "pass",
       "exact_check": "fail",
-      "volume_off": 0.2189585061327454,
-      "area_off": 0.13975513704487405,
-      "volume_off_exact": 0.21895850612758602,
+      "volume_off": 0.1128278174365722,
+      "area_off": 0.06306613964047604,
+      "volume_off_exact": 0.11282781743140735,
       "distance_to_reference": {
-       "median": 0.012149844486544143,
-       "p95": 0.04310691865001698,
-       "worst": 0.06783599295235178
+       "median": 0.0047431428196250324,
+       "p95": 0.01661268342058847,
+       "worst": 0.028099866389042737
       },
       "distance_from_reference": {
-       "median": 0.011970647741028245,
-       "p95": 0.043624903308477785,
-       "worst": 0.06832372378969577
+       "median": 0.004766572263757833,
+       "p95": 0.01672515993194463,
+       "worst": 0.027276917449568918
       },
-      "distance_worst": 0.06832372378969577
+      "distance_worst": 0.028099866389042737
      },
      "gmsh": {
       "opened": true,
@@ -3777,8 +3750,8 @@
        0
       ],
       "retried": false,
-      "seconds": 0.31082259997492656,
-      "peak_mb": 41.7265625,
+      "seconds": 0.28851500002201647,
+      "peak_mb": 41.9609375,
       "triangles": 16960,
       "open_edges": 0,
       "watertight": "pass",
@@ -3890,8 +3863,8 @@
        0
       ],
       "retried": false,
-      "seconds": 0.5573913999833167,
-      "peak_mb": 56.15625,
+      "seconds": 0.6198914000415243,
+      "peak_mb": 56.6015625,
       "triangles": 73348,
       "open_edges": 0,
       "watertight": "pass",
@@ -4029,8 +4002,8 @@
        0
       ],
       "retried": false,
-      "seconds": 0.2370809999993071,
-      "peak_mb": 36.98046875,
+      "seconds": 0.22180149995256215,
+      "peak_mb": 37.171875,
       "triangles": 20,
       "open_edges": 0,
       "watertight": "pass",
@@ -4140,8 +4113,8 @@
        0
       ],
       "retried": false,
-      "seconds": 0.22235479997470975,
-      "peak_mb": 37.0859375,
+      "seconds": 0.21878140000626445,
+      "peak_mb": 37.015625,
       "triangles": 20,
       "open_edges": 0,
       "watertight": "pass",
@@ -4253,8 +4226,8 @@
        0
       ],
       "retried": false,
-      "seconds": 0.2208235000143759,
-      "peak_mb": 37.0078125,
+      "seconds": 0.21986489999108016,
+      "peak_mb": 37.14453125,
       "triangles": 20,
       "open_edges": 0,
       "watertight": "pass",
@@ -4392,30 +4365,30 @@
        0
       ],
       "retried": false,
-      "seconds": 0.39489270001649857,
-      "peak_mb": 44.55078125,
-      "triangles": 1868,
+      "seconds": 0.39456039998913184,
+      "peak_mb": 45.921875,
+      "triangles": 2668,
       "open_edges": 0,
       "watertight": "pass",
-      "volume": 28614.582234946403,
-      "area": 11832.722822148517,
-      "volume_check": "fail",
+      "volume": 28586.857291923156,
+      "area": 11838.314254118006,
+      "volume_check": "pass",
       "distance_check": "pass",
-      "exact_check": "fail",
-      "volume_off": 0.1753142375695798,
-      "area_off": 0.08506018653462022,
-      "volume_off_exact": 0.1753142375692226,
+      "exact_check": "pass",
+      "volume_off": 0.07825341533675931,
+      "area_off": 0.03784640513369876,
+      "volume_off_exact": 0.07825341533640241,
       "distance_to_reference": {
        "median": 0.0,
-       "p95": 0.04672407219474967,
-       "worst": 0.05595721259692981
+       "p95": 0.019781601920653147,
+       "worst": 0.024824261566406738
       },
       "distance_from_reference": {
        "median": 0.0,
-       "p95": 0.04676701628626522,
-       "worst": 0.056000876589950566
+       "p95": 0.020000385239989323,
+       "worst": 0.024812384974277343
       },
-      "distance_worst": 0.056000876589950566
+      "distance_worst": 0.024824261566406738
      },
      "gmsh": {
       "opened": true,
@@ -4503,8 +4476,8 @@
        0
       ],
       "retried": false,
-      "seconds": 0.46403899998404086,
-      "peak_mb": 46.40625,
+      "seconds": 0.4762859999900684,
+      "peak_mb": 46.5546875,
       "triangles": 4068,
       "open_edges": 0,
       "watertight": "pass",
@@ -4616,8 +4589,8 @@
        0
       ],
       "retried": false,
-      "seconds": 0.812914899957832,
-      "peak_mb": 49.1875,
+      "seconds": 0.8177593000000343,
+      "peak_mb": 49.37890625,
       "triangles": 8368,
       "open_edges": 0,
       "watertight": "pass",
@@ -4755,30 +4728,30 @@
        0
       ],
       "retried": false,
-      "seconds": 0.24820870003895834,
-      "peak_mb": 38.69921875,
-      "triangles": 288,
+      "seconds": 0.25925080000888556,
+      "peak_mb": 39.140625,
+      "triangles": 440,
       "open_edges": 0,
       "watertight": "pass",
-      "volume": 11053.5979128964,
-      "area": 5828.490820346148,
-      "volume_check": "fail",
+      "volume": 11046.556616037175,
+      "area": 5826.482314256086,
+      "volume_check": "pass",
       "distance_check": "pass",
-      "exact_check": "fail",
-      "volume_off": 0.10671862417231906,
-      "area_off": 0.0576481132118256,
-      "volume_off_exact": 0.10671862417230256,
+      "exact_check": "pass",
+      "volume_off": 0.04294924075613337,
+      "area_off": 0.02316810770317419,
+      "volume_off_exact": 0.04294924075611689,
       "distance_to_reference": {
        "median": 0.0,
-       "p95": 0.027377012615971922,
-       "worst": 0.06139377042816348
+       "p95": 0.009106884481263011,
+       "worst": 0.02371308802378703
       },
       "distance_from_reference": {
        "median": 0.0,
-       "p95": 0.028682715636027072,
-       "worst": 0.0613249171085757
+       "p95": 0.008167325143580623,
+       "worst": 0.023792718406699425
       },
-      "distance_worst": 0.06139377042816348
+      "distance_worst": 0.023792718406699425
      },
      "gmsh": {
       "opened": true,
@@ -4866,8 +4839,8 @@
        0
       ],
       "retried": false,
-      "seconds": 0.25729300000239164,
-      "peak_mb": 39.37109375,
+      "seconds": 0.25204270001268014,
+      "peak_mb": 39.32421875,
       "triangles": 676,
       "open_edges": 0,
       "watertight": "pass",
@@ -4979,8 +4952,8 @@
        0
       ],
       "retried": false,
-      "seconds": 0.29687210003612563,
-      "peak_mb": 40.4375,
+      "seconds": 0.2907174000283703,
+      "peak_mb": 40.234375,
       "triangles": 1396,
       "open_edges": 0,
       "watertight": "pass",
@@ -5118,30 +5091,30 @@
        0
       ],
       "retried": false,
-      "seconds": 0.2626438000006601,
-      "peak_mb": 38.9296875,
-      "triangles": 288,
+      "seconds": 0.2512840999988839,
+      "peak_mb": 38.96484375,
+      "triangles": 440,
       "open_edges": 0,
       "watertight": "pass",
-      "volume": 22642.000577220417,
-      "area": 9400.772358289083,
-      "volume_check": "fail",
+      "volume": 22627.5770045775,
+      "area": 9397.532799156064,
+      "volume_check": "pass",
       "distance_check": "pass",
-      "exact_check": "fail",
-      "volume_off": 0.106712096623987,
-      "area_off": 0.05764294206996591,
-      "volume_off_exact": 0.10671209662390649,
+      "exact_check": "pass",
+      "volume_off": 0.04294138744813836,
+      "area_off": 0.023162514434092365,
+      "volume_off_exact": 0.04294138744805791,
       "distance_to_reference": {
        "median": 0.0,
-       "p95": 0.027475585125411744,
-       "worst": 0.06085182421788114
+       "p95": 0.008827260482632198,
+       "worst": 0.02350017629731855
       },
       "distance_from_reference": {
        "median": 0.0,
-       "p95": 0.024326979765919247,
-       "worst": 0.0609868914430233
+       "p95": 0.009187683306885453,
+       "worst": 0.023811710195342246
       },
-      "distance_worst": 0.0609868914430233
+      "distance_worst": 0.023811710195342246
      },
      "gmsh": {
       "opened": true,
@@ -5229,8 +5202,8 @@
        0
       ],
       "retried": false,
-      "seconds": 0.26173229998676106,
-      "peak_mb": 39.296875,
+      "seconds": 0.26335210003890097,
+      "peak_mb": 39.328125,
       "triangles": 676,
       "open_edges": 0,
       "watertight": "pass",
@@ -5342,8 +5315,8 @@
        0
       ],
       "retried": false,
-      "seconds": 0.30482899997150525,
-      "peak_mb": 40.55078125,
+      "seconds": 0.32590020005591214,
+      "peak_mb": 40.37890625,
       "triangles": 1396,
       "open_edges": 0,
       "watertight": "pass",
@@ -5481,30 +5454,30 @@
        0
       ],
       "retried": false,
-      "seconds": 0.243639099993743,
-      "peak_mb": 38.8984375,
-      "triangles": 488,
+      "seconds": 0.24336399999447167,
+      "peak_mb": 39.0078125,
+      "triangles": 764,
       "open_edges": 0,
       "watertight": "pass",
-      "volume": 4381.6224017392715,
-      "area": 2061.5839483925993,
-      "volume_check": "fail",
+      "volume": 4386.386545883131,
+      "area": 2063.2827899580784,
+      "volume_check": "pass",
       "distance_check": "pass",
-      "exact_check": "fail",
-      "volume_off": 0.18747175588353054,
-      "area_off": 0.13916929048053553,
-      "volume_off_exact": 0.187471755870089,
+      "exact_check": "pass",
+      "volume_off": 0.07894545481997466,
+      "area_off": 0.056879296854575906,
+      "volume_off_exact": 0.07894545480651852,
       "distance_to_reference": {
-       "median": 0.02386295046934977,
-       "p95": 0.05810859491248255,
-       "worst": 0.06172191670244531
+       "median": 0.008709406399116468,
+       "p95": 0.022694677711078807,
+       "worst": 0.02457158649748787
       },
       "distance_from_reference": {
-       "median": 0.02412921032125364,
-       "p95": 0.05809182472727584,
-       "worst": 0.062202590635084834
+       "median": 0.008601703367963292,
+       "p95": 0.022669098027822063,
+       "worst": 0.024492013766402712
       },
-      "distance_worst": 0.062202590635084834
+      "distance_worst": 0.02457158649748787
      },
      "gmsh": {
       "opened": true,
@@ -5592,8 +5565,8 @@
        0
       ],
       "retried": false,
-      "seconds": 0.2573065999895334,
-      "peak_mb": 39.375,
+      "seconds": 0.257666599994991,
+      "peak_mb": 39.40625,
       "triangles": 1208,
       "open_edges": 0,
       "watertight": "pass",
@@ -5705,8 +5678,8 @@
        0
       ],
       "retried": false,
-      "seconds": 0.3170826999703422,
-      "peak_mb": 40.6328125,
+      "seconds": 0.29424989997642115,
+      "peak_mb": 39.859375,
       "triangles": 2556,
       "open_edges": 0,
       "watertight": "pass",
@@ -5844,30 +5817,30 @@
        0
       ],
       "retried": false,
-      "seconds": 0.2404635000275448,
-      "peak_mb": 38.78515625,
-      "triangles": 3550,
+      "seconds": 0.25149100000271574,
+      "peak_mb": 38.6796875,
+      "triangles": 8844,
       "open_edges": 0,
       "watertight": "pass",
-      "volume": 1431.4962273527474,
-      "area": 614.5619541928812,
+      "volume": 1434.6873528630288,
+      "area": 615.2804595038706,
       "volume_check": "fail",
       "distance_check": "pass",
       "exact_check": "fail",
-      "volume_off": 0.3660201455148494,
-      "area_off": 0.19329301427347884,
-      "volume_off_exact": 0.36602014551483364,
+      "volume_off": 0.14391370280875815,
+      "area_off": 0.07660559398599111,
+      "volume_off_exact": 0.14391370280874236,
       "distance_to_reference": {
-       "median": 0.031598425056842155,
-       "p95": 0.05657044716474038,
-       "worst": 0.07872311755870441
+       "median": 0.010687853552146888,
+       "p95": 0.020361506031126343,
+       "worst": 0.0277462826683963
       },
       "distance_from_reference": {
-       "median": 0.03143185868248499,
-       "p95": 0.056821516500584306,
-       "worst": 0.07491599568027059
+       "median": 0.010656094640209115,
+       "p95": 0.020327788189359857,
+       "worst": 0.02887272093248101
       },
-      "distance_worst": 0.07872311755870441
+      "distance_worst": 0.02887272093248101
      },
      "gmsh": {
       "opened": false,
@@ -5938,8 +5911,8 @@
        0
       ],
       "retried": false,
-      "seconds": 0.294001100002788,
-      "peak_mb": 42.765625,
+      "seconds": 0.2991124000400305,
+      "peak_mb": 42.90234375,
       "triangles": 22642,
       "open_edges": 0,
       "watertight": "pass",
@@ -6034,8 +6007,8 @@
        0
       ],
       "retried": false,
-      "seconds": 0.5833961999742314,
-      "peak_mb": 61.6953125,
+      "seconds": 0.5774776000180282,
+      "peak_mb": 61.82421875,
       "triangles": 101678,
       "open_edges": 0,
       "watertight": "pass",
@@ -6156,30 +6129,30 @@
        0
       ],
       "retried": false,
-      "seconds": 0.24047060002340004,
-      "peak_mb": 38.89453125,
-      "triangles": 3510,
+      "seconds": 0.2759475000202656,
+      "peak_mb": 39.07421875,
+      "triangles": 8636,
       "open_edges": 0,
       "watertight": "pass",
-      "volume": 1263.8392277801727,
-      "area": 586.6097114956729,
+      "volume": 1265.788804942287,
+      "area": 587.1263974958155,
       "volume_check": "fail",
       "distance_check": "pass",
       "exact_check": "fail",
-      "volume_off": 0.25805270678037706,
-      "area_off": 0.14776978583177242,
-      "volume_off_exact": 0.25805270678096764,
+      "volume_off": 0.10419245440538459,
+      "area_off": 0.059819913158962915,
+      "volume_off_exact": 0.10419245440597613,
       "distance_to_reference": {
-       "median": 0.023035445350581135,
-       "p95": 0.04614642019331329,
-       "worst": 0.06308645680751729
+       "median": 0.007625056392140825,
+       "p95": 0.01711671867043449,
+       "worst": 0.024211969810875512
       },
       "distance_from_reference": {
-       "median": 0.023048759202802617,
-       "p95": 0.04641673818905101,
-       "worst": 0.06552309287703481
+       "median": 0.007755774161872756,
+       "p95": 0.017068347934258484,
+       "worst": 0.024101538492801063
       },
-      "distance_worst": 0.06552309287703481
+      "distance_worst": 0.024211969810875512
      },
      "gmsh": {
       "opened": true,
@@ -6267,8 +6240,8 @@
        0
       ],
       "retried": false,
-      "seconds": 0.2922249000403099,
-      "peak_mb": 42.34765625,
+      "seconds": 0.29189260001294315,
+      "peak_mb": 42.4921875,
       "triangles": 22196,
       "open_edges": 0,
       "watertight": "pass",
@@ -6380,8 +6353,8 @@
        0
       ],
       "retried": false,
-      "seconds": 0.6784365000203252,
-      "peak_mb": 60.54296875,
+      "seconds": 0.5920328000211157,
+      "peak_mb": 61.25390625,
       "triangles": 98936,
       "open_edges": 0,
       "watertight": "pass",
@@ -6519,30 +6492,30 @@
        0
       ],
       "retried": false,
-      "seconds": 0.29266180004924536,
-      "peak_mb": 39.78125,
-      "triangles": 768,
+      "seconds": 0.33763760002329946,
+      "peak_mb": 39.58984375,
+      "triangles": 1224,
       "open_edges": 0,
       "watertight": "pass",
-      "volume": 19079.196538057742,
-      "area": 4470.956306921838,
+      "volume": 19086.744766251497,
+      "area": 4471.10840900956,
       "volume_check": "pass",
       "distance_check": "pass",
       "exact_check": "pass",
-      "volume_off": 0.07540429428378427,
-      "area_off": 0.011634940638277807,
-      "volume_off_exact": 0.07540336371856583,
+      "volume_off": 0.03587151579120439,
+      "area_off": 0.008233333011322983,
+      "volume_off_exact": 0.03587058485783006,
       "distance_to_reference": {
        "median": 0.0,
-       "p95": 0.033029148018302146,
-       "worst": 0.06761081882617982
+       "p95": 0.015886086439084058,
+       "worst": 0.027073209541852716
       },
       "distance_from_reference": {
        "median": 0.0,
-       "p95": 0.034237484049318034,
-       "worst": 0.06575344861709995
+       "p95": 0.015522580293642257,
+       "worst": 0.02641854238412318
       },
-      "distance_worst": 0.06761081882617982
+      "distance_worst": 0.027073209541852716
      },
      "gmsh": {
       "opened": true,
@@ -6609,15 +6582,15 @@
      "versus_gmsh": {
       "volume_off": "win",
       "distance_worst": "win",
-      "triangles": "win",
-      "seconds": "win",
+      "triangles": "loss",
+      "seconds": "tie",
       "peak_mb": "win"
      },
      "versus_gmsh2": {
       "volume_off": "win",
       "distance_worst": "win",
-      "triangles": "win",
-      "seconds": "win",
+      "triangles": "loss",
+      "seconds": "tie",
       "peak_mb": "win"
      }
     },
@@ -6630,8 +6603,8 @@
        0
       ],
       "retried": false,
-      "seconds": 0.3181095000472851,
-      "peak_mb": 40.87890625,
+      "seconds": 0.3318579000188038,
+      "peak_mb": 41.0078125,
       "triangles": 2618,
       "open_edges": 0,
       "watertight": "pass",
@@ -6743,8 +6716,8 @@
        0
       ],
       "retried": false,
-      "seconds": 0.41195300000254065,
-      "peak_mb": 43.99609375,
+      "seconds": 0.4107609000056982,
+      "peak_mb": 43.9609375,
       "triangles": 9944,
       "open_edges": 0,
       "watertight": "pass",
@@ -6882,29 +6855,29 @@
        0
       ],
       "retried": false,
-      "seconds": 0.24565409997012466,
-      "peak_mb": 38.953125,
-      "triangles": 296,
+      "seconds": 0.2540383000159636,
+      "peak_mb": 39.109375,
+      "triangles": 424,
       "open_edges": 0,
       "watertight": "pass",
-      "volume": 3406.7952433146306,
-      "area": 1386.2567147351435,
+      "volume": 3408.229292258556,
+      "area": 1386.6468670669583,
       "volume_check": "fail",
       "distance_check": "pass",
       "exact_check": "not tested",
-      "volume_off": 0.17368722378286544,
-      "area_off": 0.08338695241754383,
+      "volume_off": 0.1316665538604108,
+      "area_off": 0.055266115091251455,
       "distance_to_reference": {
        "median": 0.0,
-       "p95": 0.0272009121040822,
-       "worst": 0.06068507447744275
+       "p95": 0.022461379829085217,
+       "worst": 0.02821316564585535
       },
       "distance_from_reference": {
-       "median": 0.0,
-       "p95": 0.026924067841162014,
-       "worst": 0.06068615838778121
+       "median": 4.252517384763775e-17,
+       "p95": 0.02242295508257414,
+       "worst": 0.02786622174288935
       },
-      "distance_worst": 0.06068615838778121
+      "distance_worst": 0.02821316564585535
      },
      "gmsh": {
       "opened": true,
@@ -6990,8 +6963,8 @@
        0
       ],
       "retried": false,
-      "seconds": 0.2758406999637373,
-      "peak_mb": 40.546875,
+      "seconds": 0.26454779994674027,
+      "peak_mb": 40.5,
       "triangles": 624,
       "open_edges": 0,
       "watertight": "pass",
@@ -7100,8 +7073,8 @@
        0
       ],
       "retried": false,
-      "seconds": 0.3208193000173196,
-      "peak_mb": 45.62890625,
+      "seconds": 0.3131679999642074,
+      "peak_mb": 45.546875,
       "triangles": 1264,
       "open_edges": 0,
       "watertight": "pass",
@@ -7236,29 +7209,29 @@
        0
       ],
       "retried": false,
-      "seconds": 0.27691949997097254,
-      "peak_mb": 40.7578125,
-      "triangles": 4326,
+      "seconds": 0.33226769999600947,
+      "peak_mb": 42.83984375,
+      "triangles": 10858,
       "open_edges": 0,
       "watertight": "pass",
-      "volume": 4275.877963189553,
-      "area": 1405.9146513200371,
-      "volume_check": "fail",
+      "volume": 4281.2699912437565,
+      "area": 1407.030387925527,
+      "volume_check": "pass",
       "distance_check": "pass",
       "exact_check": "not tested",
-      "volume_off": 0.19228850628501626,
-      "area_off": 0.1252756730426241,
+      "volume_off": 0.06642757549303765,
+      "area_off": 0.04601489729768493,
       "distance_to_reference": {
-       "median": 0.01656675518070012,
-       "p95": 0.04359373780874537,
-       "worst": 0.06290418760811102
+       "median": 0.005152344249837248,
+       "p95": 0.015225444804756964,
+       "worst": 0.02310302637301293
       },
       "distance_from_reference": {
-       "median": 0.016546360440402304,
-       "p95": 0.043709337278560426,
-       "worst": 0.06534990483730609
+       "median": 0.005215235355869031,
+       "p95": 0.015081067948609066,
+       "worst": 0.02438421652267328
       },
-      "distance_worst": 0.06534990483730609
+      "distance_worst": 0.02438421652267328
      },
      "gmsh": {
       "opened": true,
@@ -7324,14 +7297,14 @@
       "volume_off": "win",
       "distance_worst": "win",
       "triangles": "loss",
-      "seconds": "win",
+      "seconds": "tie",
       "peak_mb": "win"
      },
      "versus_gmsh2": {
       "volume_off": "win",
       "distance_worst": "win",
       "triangles": "loss",
-      "seconds": "win",
+      "seconds": "tie",
       "peak_mb": "win"
      }
     },
@@ -7344,8 +7317,8 @@
        0
       ],
       "retried": false,
-      "seconds": 0.5066088000312448,
-      "peak_mb": 52.11328125,
+      "seconds": 0.5006874999962747,
+      "peak_mb": 51.2890625,
       "triangles": 28010,
       "open_edges": 0,
       "watertight": "pass",
@@ -7454,8 +7427,8 @@
        0
       ],
       "retried": false,
-      "seconds": 1.3884481000131927,
-      "peak_mb": 70.55078125,
+      "seconds": 1.3736047000274993,
+      "peak_mb": 70.67578125,
       "triangles": 122730,
       "open_edges": 0,
       "watertight": "pass",
@@ -7590,30 +7563,30 @@
        0
       ],
       "retried": false,
-      "seconds": 0.2510842999909073,
-      "peak_mb": 39.26171875,
-      "triangles": 4972,
+      "seconds": 0.28758090001065284,
+      "peak_mb": 39.92578125,
+      "triangles": 13320,
       "open_edges": 0,
       "watertight": "pass",
-      "volume": 1767.0143083957312,
-      "area": 1182.3861364545737,
+      "volume": 1773.0256882521705,
+      "area": 1183.586533746629,
       "volume_check": "fail",
       "distance_check": "pass",
       "exact_check": "fail",
-      "volume_off": 0.5355659780024296,
-      "area_off": 0.1660309434498257,
-      "volume_off_exact": 0.5355659779986995,
+      "volume_off": 0.19718813223680745,
+      "area_off": 0.06467621472309197,
+      "volume_off_exact": 0.19718813223306478,
       "distance_to_reference": {
-       "median": 0.019741163370506437,
-       "p95": 0.04866137140698629,
-       "worst": 0.07107155336381595
+       "median": 0.005437851411786475,
+       "p95": 0.01652820677812866,
+       "worst": 0.025313337403561904
       },
       "distance_from_reference": {
-       "median": 0.01976234697097011,
-       "p95": 0.049167987285830786,
-       "worst": 0.07114043671840295
+       "median": 0.0054128297137864285,
+       "p95": 0.016429025890894063,
+       "worst": 0.026243231581083663
       },
-      "distance_worst": 0.07114043671840295
+      "distance_worst": 0.026243231581083663
      },
      "gmsh": {
       "opened": true,
@@ -7701,8 +7674,8 @@
        0
       ],
       "retried": false,
-      "seconds": 0.3807924999855459,
-      "peak_mb": 47.4375,
+      "seconds": 0.35653510002885014,
+      "peak_mb": 47.4921875,
       "triangles": 35140,
       "open_edges": 0,
       "watertight": "pass",
@@ -7796,14 +7769,14 @@
       "volume_off": "win",
       "distance_worst": "win",
       "triangles": "loss",
-      "seconds": "tie",
+      "seconds": "win",
       "peak_mb": "win"
      },
      "versus_gmsh2": {
       "volume_off": "win",
       "distance_worst": "win",
       "triangles": "loss",
-      "seconds": "tie",
+      "seconds": "win",
       "peak_mb": "win"
      }
     },
@@ -7814,8 +7787,8 @@
        0
       ],
       "retried": false,
-      "seconds": 0.8722286999691278,
-      "peak_mb": 72.1015625,
+      "seconds": 0.8777377000078559,
+      "peak_mb": 73.15234375,
       "triangles": 167952,
       "open_edges": 0,
       "watertight": "pass",
@@ -7948,29 +7921,29 @@
        0
       ],
       "retried": false,
-      "seconds": 0.38691679999465123,
-      "peak_mb": 42.921875,
-      "triangles": 1512,
+      "seconds": 0.4172837999649346,
+      "peak_mb": 43.74609375,
+      "triangles": 1924,
       "open_edges": 0,
       "watertight": "pass",
-      "volume": 14654150.090060508,
-      "area": 806431.3958731574,
+      "volume": 14650103.73687082,
+      "area": 806769.5722861578,
       "volume_check": "pass",
       "distance_check": "pass",
       "exact_check": "not tested",
-      "volume_off": 0.06368656181943995,
-      "area_off": 0.08046605184123046,
+      "volume_off": 0.03605664027482554,
+      "area_off": 0.03856486873728327,
       "distance_to_reference": {
        "median": 0.0,
-       "p95": 0.0401760325973349,
-       "worst": 0.053245874959259726
+       "p95": 0.017634019917720244,
+       "worst": 0.02305129865260985
       },
       "distance_from_reference": {
        "median": 0.0,
-       "p95": 0.039631053926364325,
-       "worst": 0.05332173198375871
+       "p95": 0.017750215697774883,
+       "worst": 0.023121403432838694
       },
-      "distance_worst": 0.05332173198375871
+      "distance_worst": 0.023121403432838694
      },
      "gmsh": {
       "opened": false,
@@ -8040,8 +8013,8 @@
        0
       ],
       "retried": false,
-      "seconds": 0.4487335999729112,
-      "peak_mb": 43.90234375,
+      "seconds": 0.4485514999832958,
+      "peak_mb": 43.93359375,
       "triangles": 2612,
       "open_edges": 0,
       "watertight": "pass",
@@ -8134,8 +8107,8 @@
        0
       ],
       "retried": false,
-      "seconds": 0.6270897000213154,
-      "peak_mb": 46.5078125,
+      "seconds": 0.6411684000049718,
+      "peak_mb": 46.05859375,
       "triangles": 5036,
       "open_edges": 0,
       "watertight": "pass",
@@ -8249,29 +8222,29 @@
        0
       ],
       "retried": false,
-      "seconds": 0.38519259996246547,
-      "peak_mb": 43.7109375,
-      "triangles": 1612,
+      "seconds": 0.40327770001022145,
+      "peak_mb": 44.31640625,
+      "triangles": 2008,
       "open_edges": 0,
       "watertight": "pass",
-      "volume": 14655880.049732206,
-      "area": 807230.274396909,
+      "volume": 14648514.050621556,
+      "area": 807611.2126643275,
       "volume_check": "pass",
       "distance_check": "pass",
       "exact_check": "not tested",
-      "volume_off": 0.08916649372039936,
-      "area_off": 0.09137525844185629,
+      "volume_off": 0.038861994169589895,
+      "area_off": 0.04422759857783521,
       "distance_to_reference": {
        "median": 0.0,
-       "p95": 0.04119367326782424,
-       "worst": 0.05444568947039902
+       "p95": 0.017242814570507928,
+       "worst": 0.02332341110815284
       },
       "distance_from_reference": {
        "median": 0.0,
-       "p95": 0.04195565743526426,
-       "worst": 0.05438524416352407
+       "p95": 0.01747243892024124,
+       "worst": 0.023238948171271288
       },
-      "distance_worst": 0.05444568947039902
+      "distance_worst": 0.02332341110815284
      },
      "gmsh": {
       "opened": true,
@@ -8334,14 +8307,14 @@
       "distance_worst": 0.17632423022721505
      },
      "versus_gmsh": {
-      "volume_off": "tie",
+      "volume_off": "win",
       "distance_worst": "win",
       "triangles": "win",
       "seconds": "win",
       "peak_mb": "win"
      },
      "versus_gmsh2": {
-      "volume_off": "tie",
+      "volume_off": "win",
       "distance_worst": "win",
       "triangles": "win",
       "seconds": "win",
@@ -8357,8 +8330,8 @@
        0
       ],
       "retried": false,
-      "seconds": 0.4560060999938287,
-      "peak_mb": 45.09765625,
+      "seconds": 0.4570106000173837,
+      "peak_mb": 45.12109375,
       "triangles": 2948,
       "open_edges": 0,
       "watertight": "pass",
@@ -8467,8 +8440,8 @@
        0
       ],
       "retried": false,
-      "seconds": 0.661503300012555,
-      "peak_mb": 46.58984375,
+      "seconds": 0.6647165999747813,
+      "peak_mb": 46.87109375,
       "triangles": 5700,
       "open_edges": 0,
       "watertight": "pass",
@@ -8598,29 +8571,29 @@
        0
       ],
       "retried": false,
-      "seconds": 1.6946949000121094,
-      "peak_mb": 68.69140625,
-      "triangles": 13144,
+      "seconds": 1.8126600999967195,
+      "peak_mb": 69.453125,
+      "triangles": 16316,
       "open_edges": 0,
       "watertight": "pass",
-      "volume": 47144130.08529053,
-      "area": 2475602.7727441154,
+      "volume": 47126961.42325544,
+      "area": 2478021.8197242254,
       "volume_check": "pass",
       "distance_check": "pass",
       "exact_check": "not tested",
-      "volume_off": 0.07927155900321527,
-      "area_off": 0.20242566590615818,
+      "volume_off": 0.0428252996914934,
+      "area_off": 0.10490799325159376,
       "distance_to_reference": {
-       "median": 1.6688709354914265e-07,
-       "p95": 0.03329831827385165,
-       "worst": 0.06034875032930617
+       "median": 1.7492725789571762e-07,
+       "p95": 0.014782322872197565,
+       "worst": 0.024471109751758948
       },
       "distance_from_reference": {
-       "median": 1.778772452974056e-07,
-       "p95": 0.034074209609546866,
-       "worst": 0.06006035479782479
+       "median": 1.76410789748998e-07,
+       "p95": 0.014702110098947268,
+       "worst": 0.024502597237602702
       },
-      "distance_worst": 0.06034875032930617
+      "distance_worst": 0.024502597237602702
      },
      "gmsh": {
       "opened": false,
@@ -8674,7 +8647,7 @@
       "peak_mb": "win"
      },
      "versus_gmsh2": {
-      "volume_off": "loss",
+      "volume_off": "win",
       "distance_worst": "win",
       "triangles": "win",
       "seconds": "win",
@@ -8690,8 +8663,8 @@
        0
       ],
       "retried": false,
-      "seconds": 2.1032840000116266,
-      "peak_mb": 75.51171875,
+      "seconds": 2.107408099982422,
+      "peak_mb": 76.0234375,
       "triangles": 27686,
       "open_edges": 0,
       "watertight": "pass",
@@ -8784,8 +8757,8 @@
        0
       ],
       "retried": false,
-      "seconds": 3.8953129000146873,
-      "peak_mb": 94.90625,
+      "seconds": 3.951664399995934,
+      "peak_mb": 94.546875,
       "triangles": 76536,
       "open_edges": 0,
       "watertight": "pass",
@@ -8899,29 +8872,29 @@
        0
       ],
       "retried": false,
-      "seconds": 1.6747826000209898,
-      "peak_mb": 67.72265625,
-      "triangles": 13448,
+      "seconds": 1.7490281999926083,
+      "peak_mb": 68.47265625,
+      "triangles": 16496,
       "open_edges": 0,
       "watertight": "pass",
-      "volume": 47142735.3156729,
-      "area": 2477131.5476252437,
+      "volume": 47124451.659374684,
+      "area": 2479281.6969362968,
       "volume_check": "pass",
       "distance_check": "pass",
       "exact_check": "not tested",
-      "volume_off": 0.08959520825030017,
-      "area_off": 0.18980233987119413,
+      "volume_off": 0.05077684640597822,
+      "area_off": 0.10316712344890226,
       "distance_to_reference": {
-       "median": 5.559825736532202e-07,
-       "p95": 0.033055256179310974,
-       "worst": 0.06545485860442107
+       "median": 5.272696932504505e-07,
+       "p95": 0.014616480746151989,
+       "worst": 0.02474741764323907
       },
       "distance_from_reference": {
-       "median": 5.500111921637489e-07,
-       "p95": 0.03260188045696677,
-       "worst": 0.0631340205517124
+       "median": 5.471676594472405e-07,
+       "p95": 0.015105365731277168,
+       "worst": 0.024485607733824848
       },
-      "distance_worst": 0.06545485860442107
+      "distance_worst": 0.02474741764323907
      },
      "gmsh": {
       "opened": false,
@@ -8975,7 +8948,7 @@
       "peak_mb": "win"
      },
      "versus_gmsh2": {
-      "volume_off": "loss",
+      "volume_off": "tie",
       "distance_worst": "win",
       "triangles": "win",
       "seconds": "win",
@@ -8991,8 +8964,8 @@
        0
       ],
       "retried": false,
-      "seconds": 2.1536816000007093,
-      "peak_mb": 76.36328125,
+      "seconds": 2.1170060000149533,
+      "peak_mb": 75.9609375,
       "triangles": 29134,
       "open_edges": 0,
       "watertight": "pass",
@@ -9085,8 +9058,8 @@
        0
       ],
       "retried": false,
-      "seconds": 4.3375144000165164,
-      "peak_mb": 94.5390625,
+      "seconds": 4.096599100041203,
+      "peak_mb": 95.90234375,
       "triangles": 79158,
       "open_edges": 0,
       "watertight": "pass",
@@ -9200,29 +9173,29 @@
        0
       ],
       "retried": false,
-      "seconds": 0.3835360999801196,
-      "peak_mb": 42.90234375,
-      "triangles": 1472,
+      "seconds": 0.4186102999956347,
+      "peak_mb": 43.15625,
+      "triangles": 1892,
       "open_edges": 0,
       "watertight": "pass",
-      "volume": 330742.10263234976,
-      "area": 354621.3310929299,
-      "volume_check": "fail",
+      "volume": 332160.463706085,
+      "area": 354722.6687850121,
+      "volume_check": "pass",
       "distance_check": "pass",
       "exact_check": "not tested",
-      "volume_off": 0.41575120611921773,
-      "area_off": 0.04687848698566843,
+      "volume_off": 0.01130788591120703,
+      "area_off": 0.018315572794000284,
       "distance_to_reference": {
        "median": 0.0,
-       "p95": 0.03202311104306706,
-       "worst": 0.06030531950256916
+       "p95": 0.0145843875374069,
+       "worst": 0.023607502504722586
       },
       "distance_from_reference": {
        "median": 0.0,
-       "p95": 0.03296168098187741,
-       "worst": 0.0607384056049742
+       "p95": 0.01404112110131702,
+       "worst": 0.022696268056440403
       },
-      "distance_worst": 0.0607384056049742
+      "distance_worst": 0.023607502504722586
      },
      "gmsh": {
       "opened": true,
@@ -9285,14 +9258,14 @@
       "distance_worst": 0.13145212061675396
      },
      "versus_gmsh": {
-      "volume_off": "loss",
+      "volume_off": "win",
       "distance_worst": "win",
       "triangles": "win",
       "seconds": "win",
       "peak_mb": "win"
      },
      "versus_gmsh2": {
-      "volume_off": "loss",
+      "volume_off": "win",
       "distance_worst": "win",
       "triangles": "win",
       "seconds": "win",
@@ -9308,8 +9281,8 @@
        0
       ],
       "retried": false,
-      "seconds": 0.431060700037051,
-      "peak_mb": 43.87109375,
+      "seconds": 0.4152225999860093,
+      "peak_mb": 43.78515625,
       "triangles": 2836,
       "open_edges": 0,
       "watertight": "pass",
@@ -9418,8 +9391,8 @@
        0
       ],
       "retried": false,
-      "seconds": 0.5658026000019163,
-      "peak_mb": 45.83984375,
+      "seconds": 0.5989400999969803,
+      "peak_mb": 45.7734375,
       "triangles": 5544,
       "open_edges": 0,
       "watertight": "pass",
@@ -9549,29 +9522,29 @@
        0
       ],
       "retried": false,
-      "seconds": 0.38269490003585815,
-      "peak_mb": 44.0234375,
-      "triangles": 1776,
+      "seconds": 0.42380000004777685,
+      "peak_mb": 43.86328125,
+      "triangles": 2172,
       "open_edges": 0,
       "watertight": "pass",
-      "volume": 330698.0621812778,
-      "area": 354863.52911352576,
-      "volume_check": "fail",
+      "volume": 331962.9214141811,
+      "area": 354919.02158458665,
+      "volume_check": "pass",
       "distance_check": "pass",
       "exact_check": "not tested",
-      "volume_off": 0.373626677330764,
-      "area_off": 0.032417809479651935,
+      "volume_off": 0.007425867418582034,
+      "area_off": 0.01678518536752484,
       "distance_to_reference": {
        "median": 0.0,
-       "p95": 0.025847678630796112,
-       "worst": 0.056701531356285695
+       "p95": 0.014095194566387956,
+       "worst": 0.02263387782676397
       },
       "distance_from_reference": {
        "median": 0.0,
-       "p95": 0.026489302470597748,
-       "worst": 0.05507248146587954
+       "p95": 0.014118237887616436,
+       "worst": 0.02222623978832724
       },
-      "distance_worst": 0.056701531356285695
+      "distance_worst": 0.02263387782676397
      },
      "gmsh": {
       "opened": true,
@@ -9634,14 +9607,14 @@
       "distance_worst": 0.14119158389065795
      },
      "versus_gmsh": {
-      "volume_off": "loss",
+      "volume_off": "win",
       "distance_worst": "win",
       "triangles": "win",
       "seconds": "win",
       "peak_mb": "win"
      },
      "versus_gmsh2": {
-      "volume_off": "loss",
+      "volume_off": "win",
       "distance_worst": "win",
       "triangles": "win",
       "seconds": "win",
@@ -9657,8 +9630,8 @@
        0
       ],
       "retried": false,
-      "seconds": 0.46203649998642504,
-      "peak_mb": 43.8671875,
+      "seconds": 0.4552445999579504,
+      "peak_mb": 43.828125,
       "triangles": 3328,
       "open_edges": 0,
       "watertight": "pass",
@@ -9767,8 +9740,8 @@
        0
       ],
       "retried": false,
-      "seconds": 0.6184811999555677,
-      "peak_mb": 45.63671875,
+      "seconds": 0.6145615000277758,
+      "peak_mb": 45.5625,
       "triangles": 6320,
       "open_edges": 0,
       "watertight": "pass",
@@ -9898,29 +9871,29 @@
        0
       ],
       "retried": false,
-      "seconds": 1.5554450000054203,
-      "peak_mb": 66.4453125,
-      "triangles": 14906,
+      "seconds": 1.6232686000294052,
+      "peak_mb": 67.60546875,
+      "triangles": 16238,
       "open_edges": 0,
       "watertight": "pass",
-      "volume": 17530797.522700295,
-      "area": 1021691.8106496643,
+      "volume": 17528202.202180933,
+      "area": 1021844.0578491022,
       "volume_check": "pass",
       "distance_check": "pass",
       "exact_check": "not tested",
-      "volume_off": 0.06288494379786098,
-      "area_off": 0.0787566966032377,
+      "volume_off": 0.048071284682530524,
+      "area_off": 0.06386695265234427,
       "distance_to_reference": {
        "median": 0.0,
-       "p95": 0.016623429309559103,
-       "worst": 0.05878419256135208
+       "p95": 0.011836805138951727,
+       "worst": 0.023635523743747385
       },
       "distance_from_reference": {
        "median": 0.0,
-       "p95": 0.01756979576561997,
-       "worst": 0.05868074191266355
+       "p95": 0.012449209463646044,
+       "worst": 0.022834704423698393
       },
-      "distance_worst": 0.05878419256135208
+      "distance_worst": 0.023635523743747385
      },
      "gmsh": {
       "opened": false,
@@ -9974,7 +9947,7 @@
       "peak_mb": "win"
      },
      "versus_gmsh2": {
-      "volume_off": "loss",
+      "volume_off": "tie",
       "distance_worst": "win",
       "triangles": "win",
       "seconds": "win",
@@ -9990,8 +9963,8 @@
        0
       ],
       "retried": false,
-      "seconds": 1.7781551000080071,
-      "peak_mb": 70.9609375,
+      "seconds": 1.7786819000029936,
+      "peak_mb": 70.97265625,
       "triangles": 22150,
       "open_edges": 0,
       "watertight": "pass",
@@ -10084,8 +10057,8 @@
        0
       ],
       "retried": false,
-      "seconds": 2.483052800002042,
-      "peak_mb": 79.12109375,
+      "seconds": 2.457202600024175,
+      "peak_mb": 79.74609375,
       "triangles": 46518,
       "open_edges": 0,
       "watertight": "pass",
@@ -10199,29 +10172,29 @@
        0
       ],
       "retried": false,
-      "seconds": 1.0095655000186525,
-      "peak_mb": 57.88671875,
-      "triangles": 7934,
+      "seconds": 1.0450011999928392,
+      "peak_mb": 58.82421875,
+      "triangles": 9298,
       "open_edges": 0,
       "watertight": "pass",
-      "volume": 17532448.670930274,
-      "area": 1021781.0978736985,
+      "volume": 17530047.743547563,
+      "area": 1021966.8396594436,
       "volume_check": "pass",
       "distance_check": "pass",
       "exact_check": "not tested",
-      "volume_off": 0.07626519904122367,
-      "area_off": 0.12400431364720683,
+      "volume_off": 0.06256056200017826,
+      "area_off": 0.10584861882131781,
       "distance_to_reference": {
        "median": 0.0,
-       "p95": 0.017571987749101025,
-       "worst": 0.06007758130848188
+       "p95": 0.01532727733945473,
+       "worst": 0.0225940497613432
       },
       "distance_from_reference": {
        "median": 0.0,
-       "p95": 0.017781702392757188,
-       "worst": 0.05851313245424178
+       "p95": 0.015222139932662446,
+       "worst": 0.022825046902949425
       },
-      "distance_worst": 0.06007758130848188
+      "distance_worst": 0.022825046902949425
      },
      "gmsh": {
       "opened": false,
@@ -10291,8 +10264,8 @@
        0
       ],
       "retried": false,
-      "seconds": 1.2498921999940649,
-      "peak_mb": 63.06640625,
+      "seconds": 1.236479600018356,
+      "peak_mb": 63.203125,
       "triangles": 16102,
       "open_edges": 0,
       "watertight": "pass",
@@ -10385,8 +10358,8 @@
        0
       ],
       "retried": false,
-      "seconds": 1.9476251000305638,
-      "peak_mb": 71.21875,
+      "seconds": 1.9674242999753915,
+      "peak_mb": 70.2734375,
       "triangles": 39264,
       "open_edges": 0,
       "watertight": "pass",
@@ -10500,29 +10473,29 @@
        0
       ],
       "retried": false,
-      "seconds": 0.5652772000175901,
-      "peak_mb": 46.01171875,
-      "triangles": 4148,
+      "seconds": 0.6116941000218503,
+      "peak_mb": 47.05078125,
+      "triangles": 5706,
       "open_edges": 0,
       "watertight": "pass",
-      "volume": 12667259.80915991,
-      "area": 859445.569918993,
-      "volume_check": "fail",
+      "volume": 12689161.036590481,
+      "area": 860447.8206221913,
+      "volume_check": "pass",
       "distance_check": "pass",
       "exact_check": "not tested",
-      "volume_off": 0.21786597483237036,
-      "area_off": 0.20874249177521859,
+      "volume_off": 0.04534632624881199,
+      "area_off": 0.09236995870127045,
       "distance_to_reference": {
        "median": 1.9581485247565458e-16,
-       "p95": 0.05034866635410623,
-       "worst": 0.0579632120059153
+       "p95": 0.02029364574503687,
+       "worst": 0.023587854735907705
       },
       "distance_from_reference": {
        "median": 1.9581485247565458e-16,
-       "p95": 0.050156610379726685,
-       "worst": 0.0581199078041537
+       "p95": 0.020045476320908043,
+       "worst": 0.023540076542896388
       },
-      "distance_worst": 0.0581199078041537
+      "distance_worst": 0.023587854735907705
      },
      "gmsh": {
       "opened": true,
@@ -10608,8 +10581,8 @@
        0
       ],
       "retried": false,
-      "seconds": 0.7270663999952376,
-      "peak_mb": 49.44921875,
+      "seconds": 0.7279197000316344,
+      "peak_mb": 49.62890625,
       "triangles": 10286,
       "open_edges": 0,
       "watertight": "pass",
@@ -10718,8 +10691,8 @@
        0
       ],
       "retried": false,
-      "seconds": 1.0816940999939106,
-      "peak_mb": 57.5390625,
+      "seconds": 1.0898834000108764,
+      "peak_mb": 57.5546875,
       "triangles": 28344,
       "open_edges": 0,
       "watertight": "pass",
@@ -10849,29 +10822,29 @@
        0
       ],
       "retried": false,
-      "seconds": 0.665391200047452,
-      "peak_mb": 46.24609375,
-      "triangles": 4052,
+      "seconds": 0.6946192000177689,
+      "peak_mb": 46.80859375,
+      "triangles": 5774,
       "open_edges": 0,
       "watertight": "pass",
-      "volume": 12675000.481601736,
-      "area": 859451.7734928128,
-      "volume_check": "fail",
+      "volume": 12688807.675421573,
+      "area": 860470.9714971541,
+      "volume_check": "pass",
       "distance_check": "pass",
       "exact_check": "not tested",
-      "volume_off": 0.1569229721733098,
-      "area_off": 0.207975240367329,
+      "volume_off": 0.04816142079560325,
+      "area_off": 0.0896348801271517,
       "distance_to_reference": {
        "median": 3.9162970495130916e-16,
-       "p95": 0.050098889587923294,
-       "worst": 0.056819668769779764
+       "p95": 0.018927997926782385,
+       "worst": 0.022390633442267015
       },
       "distance_from_reference": {
        "median": 3.9162970495130916e-16,
-       "p95": 0.049792681822387636,
-       "worst": 0.05688526574768269
+       "p95": 0.018844853210376926,
+       "worst": 0.022616209263177933
       },
-      "distance_worst": 0.05688526574768269
+      "distance_worst": 0.022616209263177933
      },
      "gmsh": {
       "opened": false,
@@ -10941,8 +10914,8 @@
        0
       ],
       "retried": false,
-      "seconds": 0.8208751999773085,
-      "peak_mb": 49.2890625,
+      "seconds": 0.8116539000184275,
+      "peak_mb": 49.28515625,
       "triangles": 10204,
       "open_edges": 0,
       "watertight": "pass",
@@ -11035,8 +11008,8 @@
        0
       ],
       "retried": false,
-      "seconds": 1.211172399984207,
-      "peak_mb": 57.67578125,
+      "seconds": 1.2414090000092983,
+      "peak_mb": 57.58984375,
       "triangles": 27434,
       "open_edges": 0,
       "watertight": "pass",
@@ -11150,29 +11123,29 @@
        0
       ],
       "retried": false,
-      "seconds": 0.5059919999912381,
-      "peak_mb": 48.96875,
-      "triangles": 4420,
+      "seconds": 0.5688956000376493,
+      "peak_mb": 49.69921875,
+      "triangles": 7280,
       "open_edges": 0,
       "watertight": "pass",
-      "volume": 3321589.158433873,
-      "area": 283044.0271747846,
+      "volume": 3322952.9374747467,
+      "area": 283235.1340096632,
       "volume_check": "pass",
       "distance_check": "pass",
       "exact_check": "not tested",
-      "volume_off": 0.059215634603272345,
-      "area_off": 0.13020930647006584,
+      "volume_off": 0.01818191834733067,
+      "area_off": 0.0627788088547982,
       "distance_to_reference": {
-       "median": 8.778250780752724e-16,
-       "p95": 0.03800585150516769,
-       "worst": 0.06677293315094
+       "median": 8.749782053759939e-16,
+       "p95": 0.01639079709613342,
+       "worst": 0.02430607009949823
       },
       "distance_from_reference": {
        "median": 8.778250780752724e-16,
-       "p95": 0.03747329608386287,
-       "worst": 0.07482758552666512
+       "p95": 0.016411466046652376,
+       "worst": 0.027836436256260665
       },
-      "distance_worst": 0.07482758552666512
+      "distance_worst": 0.027836436256260665
      },
      "gmsh": {
       "opened": false,
@@ -11242,8 +11215,8 @@
        0
       ],
       "retried": false,
-      "seconds": 0.6691199000342749,
-      "peak_mb": 52.703125,
+      "seconds": 0.6673512999550439,
+      "peak_mb": 52.51171875,
       "triangles": 15544,
       "open_edges": 0,
       "watertight": "pass",
@@ -11336,8 +11309,8 @@
        0
       ],
       "retried": false,
-      "seconds": 1.0779330999939702,
-      "peak_mb": 64.53125,
+      "seconds": 1.0705309000331908,
+      "peak_mb": 64.76171875,
       "triangles": 56340,
       "open_edges": 0,
       "watertight": "pass",
@@ -11451,29 +11424,29 @@
        0
       ],
       "retried": false,
-      "seconds": 0.4241114999749698,
-      "peak_mb": 43.4609375,
-      "triangles": 3970,
+      "seconds": 0.4759710999787785,
+      "peak_mb": 45.140625,
+      "triangles": 7056,
       "open_edges": 0,
       "watertight": "pass",
-      "volume": 3321565.595001874,
-      "area": 283027.32002595393,
+      "volume": 3322881.430222633,
+      "area": 283237.4334617594,
       "volume_check": "pass",
       "distance_check": "pass",
       "exact_check": "not tested",
-      "volume_off": 0.059589238015280786,
-      "area_off": 0.13693780019475826,
+      "volume_off": 0.019997934247080653,
+      "area_off": 0.06280159628718592,
       "distance_to_reference": {
-       "median": 1.1514808772285124e-16,
-       "p95": 0.03990786581205854,
-       "worst": 0.07587759572599648
+       "median": 1.1632840076070146e-16,
+       "p95": 0.01650957417172305,
+       "worst": 0.02952928119184853
       },
       "distance_from_reference": {
-       "median": 1.1098949062741743e-16,
-       "p95": 0.04100987764730596,
-       "worst": 0.06291025746697382
+       "median": 1.1310246829226706e-16,
+       "p95": 0.01690722890457757,
+       "worst": 0.027155443951311278
       },
-      "distance_worst": 0.07587759572599648
+      "distance_worst": 0.02952928119184853
      },
      "gmsh": {
       "opened": false,
@@ -11543,8 +11516,8 @@
        0
       ],
       "retried": false,
-      "seconds": 0.5779689999762923,
-      "peak_mb": 47.01953125,
+      "seconds": 0.5701730999862775,
+      "peak_mb": 47.46484375,
       "triangles": 15102,
       "open_edges": 0,
       "watertight": "pass",
@@ -11637,8 +11610,8 @@
        0
       ],
       "retried": false,
-      "seconds": 0.9617766000446863,
-      "peak_mb": 60.58984375,
+      "seconds": 0.944460800033994,
+      "peak_mb": 59.90234375,
       "triangles": 54724,
       "open_edges": 0,
       "watertight": "pass",
@@ -11752,29 +11725,29 @@
        0
       ],
       "retried": false,
-      "seconds": 1.8213126999908127,
-      "peak_mb": 61.8984375,
-      "triangles": 11884,
+      "seconds": 1.8428340000100434,
+      "peak_mb": 62.12890625,
+      "triangles": 12650,
       "open_edges": 0,
       "watertight": "pass",
-      "volume": 1726297.9720116297,
-      "area": 391292.80441681633,
+      "volume": 1726226.1921936835,
+      "area": 391313.8213866456,
       "volume_check": "pass",
       "distance_check": "pass",
       "exact_check": "not tested",
-      "volume_off": 0.0031188179986778187,
-      "area_off": 0.0200407345809146,
+      "volume_off": 0.0010393318567894938,
+      "area_off": 0.014670649152062693,
       "distance_to_reference": {
-       "median": 2.824531775371697e-07,
-       "p95": 0.0002732994611642873,
-       "worst": 0.0454532399495613
+       "median": 2.7616463042794526e-07,
+       "p95": 0.00035775321884583294,
+       "worst": 0.020987801641992522
       },
       "distance_from_reference": {
        "median": 2.7980164225350863e-07,
-       "p95": 0.0003331675540150183,
-       "worst": 0.04591015388439503
+       "p95": 0.00034038674638438266,
+       "worst": 0.021709306869390967
       },
-      "distance_worst": 0.04591015388439503
+      "distance_worst": 0.021709306869390967
      },
      "gmsh": {
       "opened": false,
@@ -11844,8 +11817,8 @@
        0
       ],
       "retried": false,
-      "seconds": 1.8690415000310168,
-      "peak_mb": 63.70703125,
+      "seconds": 1.9042370000388473,
+      "peak_mb": 63.8203125,
       "triangles": 15112,
       "open_edges": 0,
       "watertight": "pass",
@@ -11938,8 +11911,8 @@
        0
       ],
       "retried": false,
-      "seconds": 2.2487698000040837,
-      "peak_mb": 69.46875,
+      "seconds": 2.2417418000404723,
+      "peak_mb": 70.515625,
       "triangles": 30128,
       "open_edges": 0,
       "watertight": "pass",
@@ -12034,18 +12007,18 @@
        0
       ],
       "retried": false,
-      "seconds": 0.6347616999992169,
-      "peak_mb": 47.98046875,
-      "triangles": 3058,
+      "seconds": 0.6299220999935642,
+      "peak_mb": 46.921875,
+      "triangles": 4028,
       "open_edges": 0,
       "watertight": "pass",
-      "volume": 1726683.4106232114,
-      "area": 391292.15045106283,
+      "volume": 1726370.3309773784,
+      "area": 391256.12215243647,
       "volume_check": "pass",
       "distance_check": "not tested",
       "exact_check": "not tested",
-      "volume_off": 0.025247331759012972,
-      "area_off": 0.020235724416724228
+      "volume_off": 0.007110903959731246,
+      "area_off": 0.029441380087970755
      },
      "gmsh": {
       "opened": true,
@@ -12109,8 +12082,8 @@
        0
       ],
       "retried": false,
-      "seconds": 0.7344865999766625,
-      "peak_mb": 49.15625,
+      "seconds": 0.7326800999580882,
+      "peak_mb": 49.17578125,
       "triangles": 8252,
       "open_edges": 0,
       "watertight": "pass",
@@ -12186,8 +12159,8 @@
        0
       ],
       "retried": false,
-      "seconds": 1.0500335999531671,
-      "peak_mb": 54.75390625,
+      "seconds": 1.003375100030098,
+      "peak_mb": 54.42578125,
       "triangles": 22756,
       "open_edges": 0,
       "watertight": "pass",
@@ -12271,8 +12244,8 @@
        0
       ],
       "retried": false,
-      "seconds": 0.2730987999821082,
-      "peak_mb": 42.10546875,
+      "seconds": 0.28430160001153126,
+      "peak_mb": 42.21875,
       "triangles": 3368,
       "open_edges": 0,
       "watertight": "pass",
@@ -12334,8 +12307,8 @@
        0
       ],
       "retried": false,
-      "seconds": 0.2730849999934435,
-      "peak_mb": 42.1484375,
+      "seconds": 0.2679896000190638,
+      "peak_mb": 42.04296875,
       "triangles": 3368,
       "open_edges": 0,
       "watertight": "pass",
@@ -12399,8 +12372,8 @@
        0
       ],
       "retried": false,
-      "seconds": 0.316733599989675,
-      "peak_mb": 42.109375,
+      "seconds": 0.2778171999962069,
+      "peak_mb": 42.05078125,
       "triangles": 3368,
       "open_edges": 0,
       "watertight": "pass",
@@ -12485,29 +12458,29 @@
        0
       ],
       "retried": false,
-      "seconds": 0.559894300007727,
-      "peak_mb": 55.5078125,
-      "triangles": 3092,
+      "seconds": 0.5880805000197142,
+      "peak_mb": 56.04296875,
+      "triangles": 3756,
       "open_edges": 0,
       "watertight": "pass",
-      "volume": 503495.46065942134,
-      "area": 191520.07876415938,
+      "volume": 503633.3973639091,
+      "area": 191601.91744585178,
       "volume_check": "pass",
       "distance_check": "pass",
       "exact_check": "not tested",
-      "volume_off": 0.02731352162303724,
-      "area_off": 0.09695153685586086,
+      "volume_off": 7.481449732454876e-05,
+      "area_off": 0.054261841675942245,
       "distance_to_reference": {
        "median": 0.0,
-       "p95": 0.018494415831008186,
-       "worst": 0.058276493497026544
+       "p95": 0.011705077306513233,
+       "worst": 0.02424146162566669
       },
       "distance_from_reference": {
        "median": 0.0,
-       "p95": 0.01886619713254122,
-       "worst": 0.05706537905531022
+       "p95": 0.01195881114695919,
+       "worst": 0.023788392636648937
       },
-      "distance_worst": 0.058276493497026544
+      "distance_worst": 0.02424146162566669
      },
      "gmsh": {
       "opened": false,
@@ -12561,7 +12534,7 @@
       "peak_mb": "win"
      },
      "versus_gmsh2": {
-      "volume_off": "loss",
+      "volume_off": "win",
       "distance_worst": "win",
       "triangles": "win",
       "seconds": "win",
@@ -12577,8 +12550,8 @@
        0
       ],
       "retried": false,
-      "seconds": 0.7658039999660105,
-      "peak_mb": 59.21875,
+      "seconds": 0.7391765000065789,
+      "peak_mb": 59.44921875,
       "triangles": 7024,
       "open_edges": 0,
       "watertight": "pass",
@@ -12671,8 +12644,8 @@
        0
       ],
       "retried": false,
-      "seconds": 1.318746100005228,
-      "peak_mb": 65.546875,
+      "seconds": 1.2760630000266246,
+      "peak_mb": 64.390625,
       "triangles": 16846,
       "open_edges": 0,
       "watertight": "pass",
@@ -12786,29 +12759,29 @@
        0
       ],
       "retried": false,
-      "seconds": 0.584804099984467,
-      "peak_mb": 49.4609375,
-      "triangles": 3290,
+      "seconds": 0.6381192999542691,
+      "peak_mb": 48.60546875,
+      "triangles": 4028,
       "open_edges": 0,
       "watertight": "pass",
-      "volume": 503446.8177723551,
-      "area": 191503.68124190794,
+      "volume": 503590.56564559013,
+      "area": 191583.45164458433,
       "volume_check": "pass",
       "distance_check": "pass",
       "exact_check": "not tested",
-      "volume_off": 0.028864146019689674,
-      "area_off": 0.0960893870814393,
+      "volume_off": 0.00031964507818653707,
+      "area_off": 0.054474650869280904,
       "distance_to_reference": {
        "median": 0.0,
-       "p95": 0.018892580625169016,
-       "worst": 0.06087615725251946
+       "p95": 0.012120347707375294,
+       "worst": 0.02365961032358138
       },
       "distance_from_reference": {
        "median": 0.0,
-       "p95": 0.019433048654853242,
-       "worst": 0.057250776625549775
+       "p95": 0.01208086948960602,
+       "worst": 0.023829471688448386
       },
-      "distance_worst": 0.06087615725251946
+      "distance_worst": 0.023829471688448386
      },
      "gmsh": {
       "opened": false,
@@ -12862,7 +12835,7 @@
       "peak_mb": "win"
      },
      "versus_gmsh2": {
-      "volume_off": "loss",
+      "volume_off": "win",
       "distance_worst": "win",
       "triangles": "win",
       "seconds": "win",
@@ -12878,8 +12851,8 @@
        0
       ],
       "retried": false,
-      "seconds": 0.7973280000151135,
-      "peak_mb": 52.09765625,
+      "seconds": 0.7882091000210494,
+      "peak_mb": 52.1796875,
       "triangles": 7298,
       "open_edges": 0,
       "watertight": "pass",
@@ -12972,8 +12945,8 @@
        0
       ],
       "retried": false,
-      "seconds": 1.3588371999794617,
-      "peak_mb": 68.25390625,
+      "seconds": 1.3352413999964483,
+      "peak_mb": 68.80078125,
       "triangles": 17154,
       "open_edges": 0,
       "watertight": "pass",
@@ -13087,29 +13060,29 @@
        0
       ],
       "retried": false,
-      "seconds": 0.5528675999958068,
-      "peak_mb": 57.53125,
-      "triangles": 2512,
+      "seconds": 0.5706267000059597,
+      "peak_mb": 57.83984375,
+      "triangles": 2948,
       "open_edges": 0,
       "watertight": "pass",
-      "volume": 136646.99117101418,
-      "area": 96717.72159025827,
-      "volume_check": "fail",
+      "volume": 136571.61887458354,
+      "area": 96678.08396019452,
+      "volume_check": "pass",
       "distance_check": "pass",
       "exact_check": "not tested",
-      "volume_off": 0.14796129232385605,
-      "area_off": 0.10711417384363378,
+      "volume_off": 0.09272127744491818,
+      "area_off": 0.06608747580805881,
       "distance_to_reference": {
        "median": 0.0,
        "p95": 1.3131848566093578e-16,
-       "worst": 0.05181926924229136
+       "worst": 0.023357726022946262
       },
       "distance_from_reference": {
        "median": 0.0,
        "p95": 1.0505478852874862e-15,
-       "worst": 0.05329088462950273
+       "worst": 0.023185725325156524
       },
-      "distance_worst": 0.05329088462950273
+      "distance_worst": 0.023357726022946262
      },
      "gmsh": {
       "opened": true,
@@ -13172,14 +13145,14 @@
       "distance_worst": 0.0738941865126115
      },
      "versus_gmsh": {
-      "volume_off": "loss",
+      "volume_off": "win",
       "distance_worst": "win",
       "triangles": "win",
       "seconds": "win",
       "peak_mb": "win"
      },
      "versus_gmsh2": {
-      "volume_off": "loss",
+      "volume_off": "win",
       "distance_worst": "win",
       "triangles": "win",
       "seconds": "win",
@@ -13195,8 +13168,8 @@
        0
       ],
       "retried": false,
-      "seconds": 0.7611116000334732,
-      "peak_mb": 61.515625,
+      "seconds": 0.7306146000046283,
+      "peak_mb": 61.5234375,
       "triangles": 4756,
       "open_edges": 0,
       "watertight": "pass",
@@ -13305,8 +13278,8 @@
        0
       ],
       "retried": false,
-      "seconds": 1.4294402999803424,
-      "peak_mb": 71.5234375,
+      "seconds": 1.3967357000219636,
+      "peak_mb": 71.109375,
       "triangles": 9212,
       "open_edges": 0,
       "watertight": "pass",
@@ -13436,29 +13409,29 @@
        0
       ],
       "retried": false,
-      "seconds": 0.5347208000021055,
-      "peak_mb": 46.2578125,
-      "triangles": 2512,
+      "seconds": 0.538935600023251,
+      "peak_mb": 47.09765625,
+      "triangles": 2948,
       "open_edges": 0,
       "watertight": "pass",
-      "volume": 136646.9914880006,
-      "area": 96717.72168469867,
-      "volume_check": "fail",
+      "volume": 136571.61975116679,
+      "area": 96678.08434524387,
+      "volume_check": "pass",
       "distance_check": "pass",
       "exact_check": "not tested",
-      "volume_off": 0.1479618221542661,
-      "area_off": 0.10711453167943763,
+      "volume_off": 0.09272221723719569,
+      "area_off": 0.06608813433037365,
       "distance_to_reference": {
        "median": 0.0,
        "p95": 1.3131848566093578e-16,
-       "worst": 0.0532974391028489
+       "worst": 0.02342104833107632
       },
       "distance_from_reference": {
        "median": 0.0,
        "p95": 1.0505478852874862e-15,
-       "worst": 0.05259580689096251
+       "worst": 0.023501176997777713
       },
-      "distance_worst": 0.0532974391028489
+      "distance_worst": 0.023501176997777713
      },
      "gmsh": {
       "opened": true,
@@ -13521,14 +13494,14 @@
       "distance_worst": 0.08952024882453413
      },
      "versus_gmsh": {
-      "volume_off": "loss",
+      "volume_off": "win",
       "distance_worst": "win",
       "triangles": "win",
       "seconds": "win",
       "peak_mb": "win"
      },
      "versus_gmsh2": {
-      "volume_off": "loss",
+      "volume_off": "win",
       "distance_worst": "win",
       "triangles": "win",
       "seconds": "win",
@@ -13544,8 +13517,8 @@
        0
       ],
       "retried": false,
-      "seconds": 0.7579151000245474,
-      "peak_mb": 48.55078125,
+      "seconds": 0.706291800015606,
+      "peak_mb": 48.69921875,
       "triangles": 4756,
       "open_edges": 0,
       "watertight": "pass",
@@ -13654,8 +13627,8 @@
        0
       ],
       "retried": false,
-      "seconds": 1.4190893999766558,
-      "peak_mb": 57.58984375,
+      "seconds": 1.3717134000035003,
+      "peak_mb": 57.828125,
       "triangles": 9212,
       "open_edges": 0,
       "watertight": "pass",
@@ -13785,29 +13758,29 @@
        0
       ],
       "retried": false,
-      "seconds": 2.3302388999727555,
-      "peak_mb": 70.6484375,
-      "triangles": 17946,
+      "seconds": 2.25708869996015,
+      "peak_mb": 70.5390625,
+      "triangles": 20654,
       "open_edges": 0,
       "watertight": "pass",
-      "volume": 188655.1795399482,
-      "area": 48451.616037959495,
-      "volume_check": "fail",
+      "volume": 188468.39245719687,
+      "area": 48493.21780320319,
+      "volume_check": "pass",
       "distance_check": "pass",
       "exact_check": "not tested",
-      "volume_off": 0.17901057941833573,
-      "area_off": 0.1640434608393759,
+      "volume_off": 0.079823559031849,
+      "area_off": 0.07832182002624481,
       "distance_to_reference": {
-       "median": 2.000140603895686e-15,
-       "p95": 0.03810806982313409,
-       "worst": 0.057612141218633645
+       "median": 1.000070301947843e-15,
+       "p95": 0.015458353495060887,
+       "worst": 0.02407213278677151
       },
       "distance_from_reference": {
        "median": 1.000070301947843e-15,
-       "p95": 0.038853853289245954,
-       "worst": 0.057130877478765926
+       "p95": 0.015115243030071437,
+       "worst": 0.02350580603742217
       },
-      "distance_worst": 0.057612141218633645
+      "distance_worst": 0.02407213278677151
      },
      "gmsh": {
       "opened": false,
@@ -13877,8 +13850,8 @@
        0
       ],
       "retried": false,
-      "seconds": 2.529687499976717,
-      "peak_mb": 71.07421875,
+      "seconds": 2.445721100026276,
+      "peak_mb": 71.15234375,
       "triangles": 28050,
       "open_edges": 0,
       "watertight": "pass",
@@ -13971,8 +13944,8 @@
        0
       ],
       "retried": false,
-      "seconds": 3.261959100025706,
-      "peak_mb": 84.2734375,
+      "seconds": 2.981768600002397,
+      "peak_mb": 84.5859375,
       "triangles": 68418,
       "open_edges": 0,
       "watertight": "pass",
@@ -14086,29 +14059,29 @@
        0
       ],
       "retried": false,
-      "seconds": 0.7295198999927379,
-      "peak_mb": 46.47265625,
-      "triangles": 5926,
+      "seconds": 0.6976103000342846,
+      "peak_mb": 48.15234375,
+      "triangles": 8488,
       "open_edges": 0,
       "watertight": "pass",
-      "volume": 188805.53199406798,
-      "area": 48399.72252155252,
+      "volume": 188540.04297564048,
+      "area": 48462.17156311881,
       "volume_check": "fail",
       "distance_check": "pass",
       "exact_check": "not tested",
-      "volume_off": 0.25885211314001644,
-      "area_off": 0.2709812883599433,
+      "volume_off": 0.11787306472409594,
+      "area_off": 0.14230324413942785,
       "distance_to_reference": {
        "median": 5.000351509739215e-16,
-       "p95": 0.05125198926420789,
-       "worst": 0.07345990160440252
+       "p95": 0.02109133870776854,
+       "worst": 0.024771927042286104
       },
       "distance_from_reference": {
-       "median": 1.4373542279860247e-15,
-       "p95": 0.050616228358359695,
-       "worst": 0.07313815307751396
+       "median": 1.6277389569430552e-15,
+       "p95": 0.021037967707196722,
+       "worst": 0.026499525292730232
       },
-      "distance_worst": 0.07345990160440252
+      "distance_worst": 0.026499525292730232
      },
      "gmsh": {
       "opened": true,
@@ -14171,14 +14144,14 @@
       "distance_worst": 0.16010062615166526
      },
      "versus_gmsh": {
-      "volume_off": "tie",
+      "volume_off": "win",
       "distance_worst": "win",
       "triangles": "win",
       "seconds": "win",
       "peak_mb": "win"
      },
      "versus_gmsh2": {
-      "volume_off": "tie",
+      "volume_off": "win",
       "distance_worst": "win",
       "triangles": "win",
       "seconds": "win",
@@ -14194,8 +14167,8 @@
        0
       ],
       "retried": false,
-      "seconds": 0.8355599999777041,
-      "peak_mb": 51.59375,
+      "seconds": 0.8215341999894008,
+      "peak_mb": 51.51171875,
       "triangles": 16830,
       "open_edges": 0,
       "watertight": "pass",
@@ -14304,8 +14277,8 @@
        0
       ],
       "retried": false,
-      "seconds": 1.4305963999941014,
-      "peak_mb": 67.23828125,
+      "seconds": 1.421798299998045,
+      "peak_mb": 66.52734375,
       "triangles": 57130,
       "open_edges": 0,
       "watertight": "pass",
@@ -14435,29 +14408,29 @@
        0
       ],
       "retried": false,
-      "seconds": 0.3191274999990128,
-      "peak_mb": 43.08203125,
-      "triangles": 2760,
+      "seconds": 0.3273604999994859,
+      "peak_mb": 44.8671875,
+      "triangles": 7004,
       "open_edges": 0,
       "watertight": "pass",
-      "volume": 5113.908472945457,
-      "area": 5462.719910557972,
+      "volume": 5128.575889584132,
+      "area": 5470.019648914185,
       "volume_check": "fail",
       "distance_check": "pass",
       "exact_check": "not tested",
-      "volume_off": 0.4118730047198333,
-      "area_off": 0.19875818749633686,
+      "volume_off": 0.12624009622475788,
+      "area_off": 0.0653955101515927,
       "distance_to_reference": {
        "median": 0.0,
-       "p95": 0.047927022702181965,
-       "worst": 0.06443688981274304
+       "p95": 0.018360763390909342,
+       "worst": 0.024702586308300474
       },
       "distance_from_reference": {
        "median": 0.0,
-       "p95": 0.046863285810271875,
-       "worst": 0.0650508977055032
+       "p95": 0.018271531771163058,
+       "worst": 0.024662191015409802
       },
-      "distance_worst": 0.0650508977055032
+      "distance_worst": 0.024702586308300474
      },
      "gmsh": {
       "opened": true,
@@ -14520,14 +14493,14 @@
       "distance_worst": 0.1848406068530059
      },
      "versus_gmsh": {
-      "volume_off": "loss",
+      "volume_off": "win",
       "distance_worst": "win",
       "triangles": "win",
       "seconds": "win",
       "peak_mb": "win"
      },
      "versus_gmsh2": {
-      "volume_off": "loss",
+      "volume_off": "win",
       "distance_worst": "win",
       "triangles": "win",
       "seconds": "win",
@@ -14543,8 +14516,8 @@
        0
       ],
       "retried": false,
-      "seconds": 0.3816998999682255,
-      "peak_mb": 48.12109375,
+      "seconds": 0.3772966000251472,
+      "peak_mb": 48.00390625,
       "triangles": 13198,
       "open_edges": 0,
       "watertight": "pass",
@@ -14653,8 +14626,8 @@
        0
       ],
       "retried": false,
-      "seconds": 0.6309747999766842,
-      "peak_mb": 62.5859375,
+      "seconds": 0.6254602000117302,
+      "peak_mb": 62.21875,
       "triangles": 58698,
       "open_edges": 0,
       "watertight": "pass",
@@ -14752,29 +14725,29 @@
        0
       ],
       "retried": false,
-      "seconds": 0.28468430001521483,
-      "peak_mb": 40.48046875,
-      "triangles": 2248,
+      "seconds": 0.2750711999833584,
+      "peak_mb": 40.2578125,
+      "triangles": 6280,
       "open_edges": 0,
       "watertight": "pass",
-      "volume": 5107.299108947696,
-      "area": 5464.66096686311,
+      "volume": 5123.037175305397,
+      "area": 5471.365580592203,
       "volume_check": "fail",
       "distance_check": "pass",
       "exact_check": "not tested",
-      "volume_off": 0.43059787053557746,
-      "area_off": 0.17933609174331286,
+      "volume_off": 0.1237762365402762,
+      "area_off": 0.056865732146490676,
       "distance_to_reference": {
        "median": 0.0,
-       "p95": 0.04913324192160316,
-       "worst": 0.06784706905464526
+       "p95": 0.018947375417282402,
+       "worst": 0.02468123683322742
       },
       "distance_from_reference": {
        "median": 0.0,
-       "p95": 0.0479426740357896,
-       "worst": 0.06700674484547614
+       "p95": 0.019113756150355286,
+       "worst": 0.02469032696849677
       },
-      "distance_worst": 0.06784706905464526
+      "distance_worst": 0.02469032696849677
      },
      "gmsh": {
       "opened": true,
@@ -14860,8 +14833,8 @@
        0
       ],
       "retried": false,
-      "seconds": 0.3167337999911979,
-      "peak_mb": 41.9296875,
+      "seconds": 0.30214189999969676,
+      "peak_mb": 41.71875,
       "triangles": 11510,
       "open_edges": 0,
       "watertight": "pass",
@@ -14970,8 +14943,8 @@
        0
       ],
       "retried": false,
-      "seconds": 0.5515642000245862,
-      "peak_mb": 53.98046875,
+      "seconds": 0.4838146999827586,
+      "peak_mb": 55.3125,
       "triangles": 52258,
       "open_edges": 0,
       "watertight": "pass",
@@ -15101,29 +15074,29 @@
        0
       ],
       "retried": false,
-      "seconds": 0.4866925999522209,
-      "peak_mb": 47.02734375,
-      "triangles": 3968,
+      "seconds": 0.48744900000747293,
+      "peak_mb": 48.70703125,
+      "triangles": 7070,
       "open_edges": 0,
       "watertight": "pass",
-      "volume": 3321467.7355009783,
-      "area": 283025.66854976607,
+      "volume": 3322933.622279009,
+      "area": 283236.5425668605,
       "volume_check": "pass",
       "distance_check": "pass",
       "exact_check": "not tested",
-      "volume_off": 0.06236676761711106,
-      "area_off": 0.13717829372005108,
+      "volume_off": 0.018260587202590255,
+      "area_off": 0.06277347213799053,
       "distance_to_reference": {
        "median": 0.0,
-       "p95": 0.04086607006502131,
-       "worst": 0.06627824820451333
+       "p95": 0.017561991705793967,
+       "worst": 0.02458125189153806
       },
       "distance_from_reference": {
        "median": 0.0,
-       "p95": 0.04026706001396857,
-       "worst": 0.06512043477166085
+       "p95": 0.017154652739750486,
+       "worst": 0.025714024015528872
       },
-      "distance_worst": 0.06627824820451333
+      "distance_worst": 0.025714024015528872
      },
      "gmsh": {
       "opened": false,
@@ -15193,8 +15166,8 @@
        0
       ],
       "retried": false,
-      "seconds": 0.6358624999993481,
-      "peak_mb": 51.921875,
+      "seconds": 0.6140869000228122,
+      "peak_mb": 51.22265625,
       "triangles": 15206,
       "open_edges": 0,
       "watertight": "pass",
@@ -15269,7 +15242,7 @@
       "volume_off": "not tested",
       "distance_worst": "not tested",
       "triangles": "not tested",
-      "seconds": "tie",
+      "seconds": "win",
       "peak_mb": "win"
      },
      "versus_gmsh2": {
@@ -15287,8 +15260,8 @@
        0
       ],
       "retried": false,
-      "seconds": 1.0004965000553057,
-      "peak_mb": 63.140625,
+      "seconds": 0.9832053999998607,
+      "peak_mb": 63.26171875,
       "triangles": 54916,
       "open_edges": 0,
       "watertight": "pass",
@@ -15399,13 +15372,13 @@
        0
       ],
       "retried": false,
-      "seconds": 1.2941721999668516,
-      "peak_mb": 56.94140625,
-      "triangles": 6226,
+      "seconds": 1.278620500001125,
+      "peak_mb": 57.609375,
+      "triangles": 6992,
       "open_edges": 0,
       "watertight": "pass",
-      "volume": 1726280.7503759349,
-      "area": 391289.5169349323,
+      "volume": 1726266.743531542,
+      "area": 391296.8371601824,
       "volume_check": "not tested",
       "distance_check": "not tested",
       "exact_check": "not tested"
@@ -15462,8 +15435,8 @@
        0
       ],
       "retried": false,
-      "seconds": 1.4322285000234842,
-      "peak_mb": 58.66796875,
+      "seconds": 1.3479205000330694,
+      "peak_mb": 59.2578125,
       "triangles": 10398,
       "open_edges": 0,
       "watertight": "pass",
@@ -15527,8 +15500,8 @@
        0
       ],
       "retried": false,
-      "seconds": 1.7922940999851562,
-      "peak_mb": 66.21484375,
+      "seconds": 1.7968743999954313,
+      "peak_mb": 65.9375,
       "triangles": 25780,
       "open_edges": 0,
       "watertight": "pass",
@@ -15613,29 +15586,29 @@
        0
       ],
       "retried": false,
-      "seconds": 0.5949938999838196,
-      "peak_mb": 50.9765625,
-      "triangles": 3092,
+      "seconds": 0.5965309999883175,
+      "peak_mb": 51.96484375,
+      "triangles": 3798,
       "open_edges": 0,
       "watertight": "pass",
-      "volume": 503455.1984863151,
-      "area": 191502.1371602656,
+      "volume": 503595.2923043633,
+      "area": 191582.60125477536,
       "volume_check": "pass",
       "distance_check": "pass",
       "exact_check": "not tested",
-      "volume_off": 0.027200476518881873,
-      "area_off": 0.09689463931511738,
+      "volume_off": 0.0006184261924612227,
+      "area_off": 0.0549180168566842,
       "distance_to_reference": {
        "median": 0.0,
-       "p95": 0.0190367973404571,
-       "worst": 0.05838217577281014
+       "p95": 0.012308064200500306,
+       "worst": 0.02400519306782876
       },
       "distance_from_reference": {
        "median": 0.0,
-       "p95": 0.018463624466706147,
-       "worst": 0.06247836029274326
+       "p95": 0.01226343676076548,
+       "worst": 0.024027740500239626
       },
-      "distance_worst": 0.06247836029274326
+      "distance_worst": 0.024027740500239626
      },
      "gmsh": {
       "opened": false,
@@ -15689,7 +15662,7 @@
       "peak_mb": "win"
      },
      "versus_gmsh2": {
-      "volume_off": "loss",
+      "volume_off": "win",
       "distance_worst": "win",
       "triangles": "win",
       "seconds": "win",
@@ -15705,8 +15678,8 @@
        0
       ],
       "retried": false,
-      "seconds": 0.7914305999875069,
-      "peak_mb": 55.64453125,
+      "seconds": 0.7810845000203699,
+      "peak_mb": 55.9609375,
       "triangles": 7008,
       "open_edges": 0,
       "watertight": "pass",
@@ -15799,8 +15772,8 @@
        0
       ],
       "retried": false,
-      "seconds": 1.3648776999907568,
-      "peak_mb": 72.2890625,
+      "seconds": 1.3623140000272542,
+      "peak_mb": 71.90625,
       "triangles": 16836,
       "open_edges": 0,
       "watertight": "pass",
@@ -15914,29 +15887,29 @@
        0
       ],
       "retried": false,
-      "seconds": 0.5008517000242136,
-      "peak_mb": 54.92578125,
-      "triangles": 2510,
+      "seconds": 0.5696233999915421,
+      "peak_mb": 55.7265625,
+      "triangles": 2930,
       "open_edges": 0,
       "watertight": "pass",
-      "volume": 136644.57064795462,
-      "area": 96718.83654439813,
-      "volume_check": "fail",
+      "volume": 136570.28611992035,
+      "area": 96678.81712159487,
+      "volume_check": "pass",
       "distance_check": "pass",
       "exact_check": "not tested",
-      "volume_off": 0.14618762335482463,
-      "area_off": 0.10826841801636464,
+      "volume_off": 0.09174482883502587,
+      "area_off": 0.06684654754045054,
       "distance_to_reference": {
        "median": 0.0,
-       "p95": 3.052189047401933e-16,
-       "worst": 0.058454795453618376
+       "p95": 1.895586128074302e-16,
+       "worst": 0.02343439387509495
       },
       "distance_from_reference": {
        "median": 0.0,
-       "p95": 1.7268380864410187e-15,
-       "worst": 0.051227920267888055
+       "p95": 2.1010957705749724e-15,
+       "worst": 0.02378140257567499
       },
-      "distance_worst": 0.058454795453618376
+      "distance_worst": 0.02378140257567499
      },
      "gmsh": {
       "opened": true,
@@ -15999,14 +15972,14 @@
       "distance_worst": 0.09331429199280575
      },
      "versus_gmsh": {
-      "volume_off": "loss",
+      "volume_off": "win",
       "distance_worst": "win",
       "triangles": "win",
       "seconds": "win",
       "peak_mb": "win"
      },
      "versus_gmsh2": {
-      "volume_off": "loss",
+      "volume_off": "win",
       "distance_worst": "win",
       "triangles": "win",
       "seconds": "win",
@@ -16022,8 +15995,8 @@
        0
       ],
       "retried": false,
-      "seconds": 0.7255207999842241,
-      "peak_mb": 58.4921875,
+      "seconds": 0.7153708000550978,
+      "peak_mb": 58.4609375,
       "triangles": 4752,
       "open_edges": 0,
       "watertight": "pass",
@@ -16132,8 +16105,8 @@
        0
       ],
       "retried": false,
-      "seconds": 1.397265499981586,
-      "peak_mb": 69.48828125,
+      "seconds": 1.4010723000392318,
+      "peak_mb": 69.63671875,
       "triangles": 9206,
       "open_edges": 0,
       "watertight": "pass",
@@ -16263,29 +16236,29 @@
        0
       ],
       "retried": false,
-      "seconds": 0.6876762000028975,
-      "peak_mb": 57.125,
-      "triangles": 5860,
+      "seconds": 0.7289222999825142,
+      "peak_mb": 57.8984375,
+      "triangles": 8606,
       "open_edges": 0,
       "watertight": "pass",
-      "volume": 188801.15560267415,
-      "area": 48356.95132887365,
+      "volume": 188531.23410325302,
+      "area": 48419.386204047434,
       "volume_check": "fail",
       "distance_check": "pass",
       "exact_check": "not tested",
-      "volume_off": 0.25932515032614467,
-      "area_off": 0.26710856995940224,
+      "volume_off": 0.11598838266102933,
+      "area_off": 0.13834092733431244,
       "distance_to_reference": {
-       "median": 4.3615794973554916e-14,
-       "p95": 0.050987521846232536,
-       "worst": 0.06812442047337391
+       "median": 4.289099796915136e-14,
+       "p95": 0.02086241867455079,
+       "worst": 0.025743293948229468
       },
       "distance_from_reference": {
-       "median": 4.513128425506757e-14,
-       "p95": 0.05148360793470964,
-       "worst": 0.07060121133618137
+       "median": 4.4578900380680557e-14,
+       "p95": 0.020903781801578147,
+       "worst": 0.02530079386232964
       },
-      "distance_worst": 0.07060121133618137
+      "distance_worst": 0.025743293948229468
      },
      "gmsh": {
       "opened": false,
@@ -16339,7 +16312,7 @@
       "peak_mb": "win"
      },
      "versus_gmsh2": {
-      "volume_off": "loss",
+      "volume_off": "win",
       "distance_worst": "win",
       "triangles": "win",
       "seconds": "win",
@@ -16355,8 +16328,8 @@
        0
       ],
       "retried": false,
-      "seconds": 0.9200084000476636,
-      "peak_mb": 62.3671875,
+      "seconds": 0.918797500024084,
+      "peak_mb": 62.54296875,
       "triangles": 18376,
       "open_edges": 0,
       "watertight": "pass",
@@ -16449,8 +16422,8 @@
        0
       ],
       "retried": false,
-      "seconds": 1.5713615999557078,
-      "peak_mb": 78.453125,
+      "seconds": 1.6053502000286244,
+      "peak_mb": 79.328125,
       "triangles": 63624,
       "open_edges": 0,
       "watertight": "pass",
