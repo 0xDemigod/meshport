@@ -350,3 +350,11 @@ def test_a_solid_is_read_before_its_triangles():
     w = StepWriter()
     both = w.file([box(w, 30, 20, 10), tessellated_box(w, 60, 40, 20)])
     assert volume(triangles(step.read(both))) == pytest.approx(6000e-9)
+
+
+def test_a_cone_needs_no_points_inside():
+    """Triangles from the base up to the tip lie in a cone: nothing is gained by cutting them up."""
+    scene = step.read(solid(cone, 6, 10))
+    tri = triangles(scene)
+    assert welded_open_edges(scene) == 0 and len(tri) < 500
+    assert volume(tri) == pytest.approx(math.pi * 36 * 10 / 3 * 1e-9, rel=1e-3)
