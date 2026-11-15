@@ -243,10 +243,16 @@ def _drop_lines(tri: np.ndarray, positions: np.ndarray) -> np.ndarray:
     return tri[keep]
 
 
-def _corner2(p, at, a, b):
-    """The angle at one point of the layout between two others."""
-    u, w = p[a] - p[at], p[b] - p[at]
-    return np.arctan2(np.abs(u[:, 0] * w[:, 1] - u[:, 1] * w[:, 0]), u[:, 0] * w[:, 0] + u[:, 1] * w[:, 1])
+def _wide(p, a, b, c, d):
+    """How much the corners at c and d, facing the edge a to b from either side in the layout, add
+    up to more than a half turn: above zero when they do (the sine of their sum, turned over and
+    scaled by the lengths of their sides, so no angle has to be worked out)."""
+    u, w = p[a] - p[c], p[b] - p[c]
+    cross_c, dot_c = np.abs(u[:, 0] * w[:, 1] - u[:, 1] * w[:, 0]), u[:, 0] * w[:, 0] + u[:, 1] * w[:, 1]
+    u, w = p[a] - p[d], p[b] - p[d]
+    cross_d, dot_d = np.abs(u[:, 0] * w[:, 1] - u[:, 1] * w[:, 0]), u[:, 0] * w[:, 0] + u[:, 1] * w[:, 1]
+    first, second = cross_c * dot_d, dot_c * cross_d
+    return -(first + second) / (np.abs(first) + np.abs(second) + 1e-300)
 
 
 class _Flat:
@@ -286,6 +292,8 @@ class _Flat:
         return self.s.evaluate(xy / self.scale)
 
     def gap(self, a, b, mid):
+        if self.s.kind == "cone":  # how far the chord is from the cone itself: an edge up to the tip lies
+            return self.s.distance((a + b) / 2, None)  # in it, whichever of the tip's points it was laid out to
         return _norm(mid - (a + b) / 2)
 
 
@@ -703,7 +711,7 @@ class Mesher:
         """The edges two triangles share, as the two half-edges (triangle * 3 + side) of each."""
         a, b = sub.ravel(), sub[:, [1, 2, 0]].ravel()
         key = np.minimum(a, b) * len(self.xyz) + np.maximum(a, b)
-        order = np.argsort(key, kind="stable")
+        order = np.argsort(key)
         ks = key[order]
         i = np.flatnonzero(ks[1:] == ks[:-1])
         if len(i) > 1:
@@ -732,8 +740,9 @@ class Mesher:
                 return
             va, vb = a[h1], b[h1]
             vc, vd = sub[h1 // 3, (h1 % 3 + 2) % 3], sub[h2 // 3, (h2 % 3 + 2) % 3]
-            total = _corner2(p, vc, va, vb) + _corner2(p, vd, va, vb)
-            ci = np.flatnonzero((total > math.pi + 1e-9) & (_area2(p, va, vd, vc) > 1e-15) & (_area2(p, vd, vb, vc) > 1e-15))
+            total = _wide(p, va, vb, vc, vd)
+            ci = np.flatnonzero(total > 1e-9)
+            ci = ci[(_area2(p, va[ci], vd[ci], vc[ci]) > 1e-15) & (_area2(p, vd[ci], vb[ci], vc[ci]) > 1e-15)]
             if not len(ci):
                 return
             t1, t2 = h1[ci] // 3, h2[ci] // 3
