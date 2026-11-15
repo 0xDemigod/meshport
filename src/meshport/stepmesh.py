@@ -708,6 +708,13 @@ class Mesher:
         self.gid, self.vface = np.concatenate(self._gid).astype(np.int64), np.concatenate(self._vface)
         self.off = np.concatenate(self._off)
         self.tri, self.tface = np.concatenate(self._tri), np.concatenate(self._tface)
+        # Each side of each triangle (triangle * 3 + side) knows the side across it, of the triangle next
+        # door in its face (-1 along the outline), and whether its edge was found close enough to the
+        # surface: kept up through every cut and swap, so a round only costs what it changes.
+        h1, h2 = self._pairs(self.tri)
+        self.twin = np.full(3 * len(self.tri), -1, np.int64)
+        self.twin[h1], self.twin[h2] = h2, h1
+        self.known = np.zeros(3 * len(self.tri), bool)
         self._flip(None)
         self._refine()
         tri = self.gid[self.tri]
@@ -735,40 +742,60 @@ class Mesher:
             i = i[lone]
         h1, h2 = order[i], order[i + 1]
         ok = (a[h1] == b[h2]) & (b[h1] == a[h2])
-        return h1[ok], h2[ok], a, b
+        return h1[ok], h2[ok]
 
-    def _flip(self, sel) -> None:
+    def _rewire(self, moved, old, new) -> None:
+        """Sides old of triangles being cut or swapped become sides new: each takes along the side
+        across it and what is known of its edge. (moved: every side's own number, a scratch table.)"""
+        tw, kn = self.twin, self.known
+        across, known = tw[old], kn[old]
+        moved[old] = new
+        ok = across >= 0
+        across[ok] = moved[across[ok]]  # (the triangle next door may be changing in the same go)
+        moved[old] = old
+        tw[new], kn[new] = across, known
+        tw[across[ok]] = new[ok]
+
+    def _mates(self, x, y) -> None:
+        """Sides x and y are the two sides of new edges."""
+        self.twin[x], self.twin[y] = y, x
+        self.known[x] = self.known[y] = False
+
+    def _flip(self, hot) -> None:
         """Swap the edge between two triangles for the other diagonal of their four corners wherever
         the corners facing it add up to more than a half turn (Delaunay's rule), in the flat layout
         of the face: there it always comes to an end, and the layouts are made so that what is well
-        shaped flat is well shaped on the solid."""
-        p = self.nxy
-        work = np.arange(len(self.tri)) if sel is None else sel
+        shaped flat is well shaped on the solid. hot: the triangles whose edges are looked at first
+        (None: all); after that only the edges of what was swapped."""
+        p, tri, tw = self.nxy, self.tri, self.twin
+        moved = np.arange(len(tw))
+        stamp = np.empty(len(tw), np.int64)
+        h = moved if hot is None else (hot[:, None] * 3 + np.arange(3)).ravel()
         for _ in range(400):
-            if not len(work):
+            h = h[tw[h] >= 0]
+            h = np.minimum(h, tw[h])  # each edge once, by the lower of its two sides
+            count = np.arange(len(h))
+            stamp[h] = count
+            h = h[stamp[h] == count]
+            if not len(h):
                 return
-            sub = self.tri[work]
-            h1, h2, a, b = self._pairs(sub)
-            if not len(h1):
-                return
-            va, vb = a[h1], b[h1]
-            vc, vd = sub[h1 // 3, (h1 % 3 + 2) % 3], sub[h2 // 3, (h2 % 3 + 2) % 3]
+            g = tw[h]
+            t1, k1, t2, k2 = h // 3, h % 3, g // 3, g % 3
+            va, vb, vc, vd = tri[t1, k1], tri[t1, (k1 + 1) % 3], tri[t1, (k1 + 2) % 3], tri[t2, (k2 + 2) % 3]
             total = _wide(p, va, vb, vc, vd)
             ci = np.flatnonzero(total > 1e-9)
             ci = ci[(_area2(p, va[ci], vd[ci], vc[ci]) > 1e-15) & (_area2(p, vd[ci], vb[ci], vc[ci]) > 1e-15)]
             if not len(ci):
                 return
-            t1, t2 = h1[ci] // 3, h2[ci] // 3
-            pick = _apart(total[ci], t1, t2, len(sub))  # no triangle in two swaps at once
-            ci, t1, t2 = ci[pick], t1[pick], t2[pick]
-            sub[t1] = np.stack([va[ci], vd[ci], vc[ci]], axis=1)
-            sub[t2] = np.stack([vd[ci], vb[ci], vc[ci]], axis=1)
-            self.tri[work] = sub
-            hot = np.zeros(len(sub), bool)  # next time: only the swapped triangles and the ones around them
-            hot[t1] = hot[t2] = True
-            near = hot[h1 // 3] | hot[h2 // 3]
-            hot[h1[near] // 3] = hot[h2[near] // 3] = True
-            work = work[hot]
+            ci = ci[_apart(total[ci], t1[ci], t2[ci], len(tri))]  # no triangle in two swaps at once
+            t1, k1, t2, k2, va, vb, vc, vd = (x[ci] for x in (t1, k1, t2, k2, va, vb, vc, vd))
+            # (a, b, c) and (b, a, d) become (a, d, c) and (d, b, c): the four outer sides move
+            old = np.concatenate([t2 * 3 + (k2 + 1) % 3, t1 * 3 + (k1 + 2) % 3, t2 * 3 + (k2 + 2) % 3, t1 * 3 + (k1 + 1) % 3])
+            h = np.concatenate([t1 * 3, t1 * 3 + 2, t2 * 3, t2 * 3 + 1])
+            self._rewire(moved, old, h)
+            self._mates(t1 * 3 + 1, t2 * 3 + 2)
+            tri[t1] = np.stack([va, vd, vc], axis=1)
+            tri[t2] = np.stack([vd, vb, vc], axis=1)
 
     def _lift(self, faces, xy, chord):
         """(where on the solid the layout points xy are, how far the surface there is from the chord
@@ -790,21 +817,15 @@ class Mesher:
         q = self.q
         wavy = np.array([s.wavy for s in self.surfaces], bool)
         active = np.array([not s.flat for s in self.surfaces], bool)
-        fine = np.zeros(0, np.int64)  # the edges already found close enough (their two points, sorted): not looked at again
+        first = True
         for _ in range(MAX_ROUNDS):
-            sel = np.flatnonzero(active[self.tface])
-            if not len(sel):
-                return
-            sub, subface = self.tri[sel], self.tface[sel]
-            h1, h2, a, b = self._pairs(sub)
-            key = (np.minimum(a[h1], b[h1]) << 32) | np.maximum(a[h1], b[h1])
-            if len(fine) and len(key):
-                at = np.minimum(np.searchsorted(fine, key), len(fine) - 1)
-                new = np.flatnonzero(fine[at] != key)
-            else:
-                new = np.arange(len(key))
-            va, vb = a[h1[new]], b[h1[new]]
-            face = self.vface[va]
+            tri, tw, kn = self.tri, self.twin, self.known
+            # the edges inside the faces still at work that aren't known to be close enough, each by its lower side
+            h = np.flatnonzero((tw > np.arange(len(tw))) & ~kn & np.repeat(active[self.tface], 3))
+            g = tw[h]
+            t1, k1, t2, k2 = h // 3, h % 3, g // 3, g % 3
+            va, vb = tri[t1, k1], tri[t1, (k1 + 1) % 3]
+            face = self.tface[t1]
             pa, pb = self.xyz[va], self.xyz[vb]
             mid_xy = (self.xy[va] + self.xy[vb]) / 2
             mid, gap = self._lift(face, mid_xy, (pa + pb) / 2)
@@ -816,91 +837,82 @@ class Mesher:
             gap = np.maximum(gap - (self.off[va] + self.off[vb]) / 2, 0.0)  # what the surface adds to the ends' own error
             length = _norm(pb - pa)
             far = q.split(gap, length, SLACK)
-            fine = np.union1d(fine, key[new[~far]])
+            kn[h[~far]] = kn[g[~far]] = True
             # from here on: only the edges that are too far off
-            new, va, vb, face, pa, pb, mid_xy, mid, gap, length = (x[far] for x in (new, va, vb, face, pa, pb, mid_xy, mid, gap, length))
-            inner = np.zeros(len(sub), np.int64)  # a triangle with no edge inside its face can only take a point
-            np.add.at(inner, np.concatenate([h1, h2]) // 3, 1)
-            h1, h2 = h1[new], h2[new]
-            cut = np.ones(len(h1), bool)
+            t1, k1, t2, k2, va, vb, face, mid_xy, mid, gap, length = (
+                x[far] for x in (t1, k1, t2, k2, va, vb, face, mid_xy, mid, gap, length))
             # (not where a corner of one of the edge's triangles already sits at its middle: a second point there helps nothing)
-            vc, vd = sub[h1 // 3, (h1 % 3 + 2) % 3], sub[h2 // 3, (h2 % 3 + 2) % 3]
-            cut &= (_norm(self.xyz[vc] - mid) > NEARBY * length) & (_norm(self.xyz[vd] - mid) > NEARBY * length)
-            centre = np.zeros(len(sub), bool)
-            centre_xy = centre_xyz = None
-            lone = np.flatnonzero((inner == 0) & active[subface])
-            if len(lone):
-                corners = self.xyz[sub[lone]].mean(1)
-                c_xy = self.xy[sub[lone]].mean(1)
-                c_xyz = self._lift(subface[lone], c_xy, corners)[0]
-                off = _norm(c_xyz - corners) > 1.5 * q.tol
-                centre[lone[off]] = True
-                centre_xy, centre_xyz = c_xy[off], c_xyz[off]
-            flat = _area2(self.nxy, sub[:, 0], sub[:, 1], sub[:, 2]) <= 1e-15
-            cut &= ~(flat[h1 // 3] | flat[h2 // 3])  # (next to a triangle without area a split only doubles a point)
+            vc, vd = tri[t1, (k1 + 2) % 3], tri[t2, (k2 + 2) % 3]
+            cut = (_norm(self.xyz[vc] - mid) > NEARBY * length) & (_norm(self.xyz[vd] - mid) > NEARBY * length)
+            # (nor next to a triangle without area: a split there only doubles a point)
+            cut &= (_area2(self.nxy, va, vb, vc) > 1e-15) & (_area2(self.nxy, vb, va, vd) > 1e-15)
+            centre = np.zeros(0, np.int64)
+            centre_xy, centre_xyz = np.zeros((0, 2)), np.zeros((0, 3))
+            if first:  # a triangle with no edge inside its face can only take a point (cuts and swaps make no such triangle)
+                first = False
+                lone = np.flatnonzero((tw.reshape(-1, 3) < 0).all(1) & active[self.tface])
+                if len(lone):
+                    corners = self.xyz[tri[lone]].mean(1)
+                    c_xy = self.xy[tri[lone]].mean(1)
+                    c_xyz = self._lift(self.tface[lone], c_xy, corners)[0]
+                    off = _norm(c_xyz - corners) > 1.5 * q.tol
+                    centre, centre_xy, centre_xyz = lone[off], c_xy[off], c_xyz[off]
             ci = np.flatnonzero(cut)
+            cut = np.zeros(len(t1), bool)
             if len(ci):  # one edge of each triangle at most, the worst first: the swaps after it thin out the rest
-                cut = np.zeros(len(h1), bool)
-                taken = centre.copy()
+                taken = np.zeros(len(tri), bool)
                 for _ in range(6):
-                    ci = ci[~taken[h1[ci] // 3] & ~taken[h2[ci] // 3]]
+                    ci = ci[~taken[t1[ci]] & ~taken[t2[ci]]]
                     if not len(ci):
                         break
-                    pick = ci[_apart(gap[ci], h1[ci] // 3, h2[ci] // 3, len(sub))]
+                    pick = ci[_apart(gap[ci], t1[ci], t2[ci], len(tri))]
                     cut[pick] = True
-                    taken[h1[pick] // 3] = taken[h2[pick] // 3] = True
-            n_cut, n_centre = int(cut.sum()), int(centre.sum())
+                    taken[t1[pick]] = taken[t2[pick]] = True
+            n_cut, n_centre = int(cut.sum()), len(centre)
             if not n_cut and not n_centre:
                 return
-            if len(self.tri) + 3 * (n_cut + n_centre) > self.max_triangles:
+            if len(tri) + 3 * (n_cut + n_centre) > self.max_triangles:
                 raise MeshportError(f"This STEP file needs too many triangles (over {self.max_triangles:,}); "
                                     "it may be damaged, or try a coarser detail")
-            nv = len(self.xyz)
-            ids = np.full(len(h1), -1)
-            ids[cut] = nv + np.arange(n_cut)
-            centre_ids = nv + n_cut + np.arange(n_centre)
-            corners = sub[centre]
-            self.xy = np.concatenate([self.xy, mid_xy[cut]] + ([centre_xy] if n_centre else []))
-            self.xyz = np.concatenate([self.xyz, mid[cut]] + ([centre_xyz] if n_centre else []))
-            self.nxy = np.concatenate([self.nxy, (self.nxy[va[cut]] + self.nxy[vb[cut]]) / 2]
-                                      + ([self.nxy[corners].mean(1)] if n_centre else []))
-            self.vface = np.concatenate([self.vface, face[cut], subface[centre]])
+            t1, k1, t2, k2, va, vb, vc, vd = (x[cut] for x in (t1, k1, t2, k2, va, vb, vc, vd))
+            nv, nt = len(self.xyz), len(tri)
+            m, cc = nv + np.arange(n_cut), nv + n_cut + np.arange(n_centre)
+            corners = tri[centre]
+            where = self.tface[centre]
+            self.xy = np.concatenate([self.xy, mid_xy[cut], centre_xy])
+            self.xyz = np.concatenate([self.xyz, mid[cut], centre_xyz])
+            self.nxy = np.concatenate([self.nxy, (self.nxy[va] + self.nxy[vb]) / 2, self.nxy[corners].mean(1)])
+            self.vface = np.concatenate([self.vface, face[cut], where])
             self.off = np.concatenate([self.off, np.zeros(n_cut + n_centre)])
             self.gid = np.concatenate([self.gid, self.new_points(n_cut + n_centre)])
-            mids = np.full(len(sub) * 3, -1)
-            mids[h1], mids[h2] = ids, ids
-            hm = mids.reshape(-1, 3)
-            marks = hm >= 0
-            cnt = marks.sum(1)
-            parts, part_faces = [sub[(cnt == 0) & ~centre]], [subface[(cnt == 0) & ~centre]]
-
-            def add(rows, *triangles, parts=parts, part_faces=part_faces, subface=subface):
-                for t in triangles:
-                    parts.append(np.stack(t, axis=1))
-                    part_faces.append(subface[rows])
-
-            r = np.flatnonzero(cnt == 1)
-            k = marks[r].argmax(1)
-            v0, v1, v2, m = sub[r, k], sub[r, (k + 1) % 3], sub[r, (k + 2) % 3], hm[r, k]
-            add(r, (v0, m, v2), (m, v1, v2))
-            r = np.flatnonzero(cnt == 2)
-            k = (~marks[r]).argmax(1)
-            v0, v1, v2 = sub[r, (k + 1) % 3], sub[r, (k + 2) % 3], sub[r, k]
-            m0, m1 = hm[r, (k + 1) % 3], hm[r, (k + 2) % 3]
-            add(r, (m0, v1, m1), (v0, m0, m1), (v0, m1, v2))
-            r = np.flatnonzero(cnt == 3)
-            v0, v1, v2, m0, m1, m2 = sub[r, 0], sub[r, 1], sub[r, 2], hm[r, 0], hm[r, 1], hm[r, 2]
-            add(r, (v0, m0, m2), (m0, v1, m1), (m2, m1, v2), (m0, m1, m2))
-            r = np.flatnonzero(centre)
-            v0, v1, v2 = sub[r, 0], sub[r, 1], sub[r, 2]
-            add(r, (v0, v1, centre_ids), (v1, v2, centre_ids), (v2, v0, centre_ids))
-            keep = np.ones(len(self.tri), bool)
-            keep[sel] = False
-            self.tri = np.concatenate([self.tri[keep], *parts])
-            self.tface = np.concatenate([self.tface[keep], *part_faces])
+            # (a, b, c) and (b, a, d) on a cut edge a to b become (a, m, c), (m, b, c), (b, m, d) and (m, a, d); a
+            # triangle taking a point at its centre becomes three around it. The first of each keeps its number.
+            n1, n2 = nt + np.arange(n_cut), nt + n_cut + np.arange(n_cut)
+            c1, c2 = nt + 2 * n_cut + np.arange(n_centre), nt + 2 * n_cut + n_centre + np.arange(n_centre)
+            more = 2 * (n_cut + n_centre)
+            self.tri = tri = np.concatenate([tri, np.empty((more, 3), tri.dtype)])
+            self.tface = np.concatenate([self.tface, self.tface[t1], self.tface[t2], where, where])
+            self.twin = np.concatenate([tw, np.full(3 * more, -1, np.int64)])
+            self.known = np.concatenate([kn, np.zeros(3 * more, bool)])
+            old = np.concatenate([t1 * 3 + (k1 + 1) % 3, t1 * 3 + (k1 + 2) % 3, t2 * 3 + (k2 + 1) % 3, t2 * 3 + (k2 + 2) % 3,
+                                  centre * 3 + 1, centre * 3 + 2])
+            new = np.concatenate([n1 * 3 + 1, t1 * 3 + 2, n2 * 3 + 1, t2 * 3 + 2, c1 * 3, c2 * 3])
+            self._rewire(np.arange(len(self.twin)), old, new)
+            self._mates(t1 * 3, n2 * 3)
+            self._mates(t1 * 3 + 1, n1 * 3 + 2)
+            self._mates(n1 * 3, t2 * 3)
+            self._mates(t2 * 3 + 1, n2 * 3 + 2)
+            self._mates(centre * 3 + 1, c1 * 3 + 2)
+            self._mates(centre * 3 + 2, c2 * 3 + 1)
+            self._mates(c1 * 3 + 1, c2 * 3 + 2)
+            tri[t1], tri[n1] = np.stack([va, m, vc], axis=1), np.stack([m, vb, vc], axis=1)
+            tri[t2], tri[n2] = np.stack([vb, m, vd], axis=1), np.stack([m, va, vd], axis=1)
+            tri[centre] = np.stack([corners[:, 0], corners[:, 1], cc], axis=1)
+            tri[c1] = np.stack([corners[:, 1], corners[:, 2], cc], axis=1)
+            tri[c2] = np.stack([corners[:, 2], corners[:, 0], cc], axis=1)
             active = np.zeros(len(self.surfaces), bool)
-            active[face[cut]] = True
-            active[subface[centre]] = True
-            self._flip(np.flatnonzero(active[self.tface]))
+            active[self.tface[t1]] = True
+            active[where] = True
+            self._flip(np.concatenate([t1, n1, t2, n2, centre, c1, c2]))
         kinds = sorted({self.surfaces[f].kind for f in np.flatnonzero(active)})
         raise MeshportError(f"A face of this STEP file (a {kinds[0]}) couldn't be brought within the tolerance")

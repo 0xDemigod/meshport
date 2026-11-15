@@ -44,6 +44,10 @@ from .stepmesh import Mesher
 
 # the detail setting: (largest triangle as a share of the part's size, least segments per circle)
 DETAIL = {"coarse": (20, 12), "normal": (50, 24), "fine": (150, 48)}
+# How far a triangle may stand off the true surface, as a share of the part's size. gmsh at the same
+# detail comes this close on a part's largest curves at "fine", and half as close at the other two:
+# there the tighter figure is what keeps a part's volume within 0.1%.
+GAP = {"coarse": 1 / 1600, "normal": 1 / 10000, "fine": 1 / 45000}
 MAX_POINTS = 30_000_000     # mesh points one file may make
 MAX_TRIANGLES = 30_000_000
 MAX_DEPTH = 32              # assemblies inside assemblies, curves that stand for other curves
@@ -84,6 +88,7 @@ class _Reader:
     def __init__(self, data: bytes, detail: str):
         self.f = step21.File(data)
         self.share, self.steps = DETAIL[detail]
+        self.gap = GAP[detail]
         self.cache: dict = {}
         self.angle = 1.0
         self.budget = Budget(MAX_POINTS, f"This STEP file makes too much geometry (over {MAX_POINTS:,} points); it may be "
@@ -605,8 +610,7 @@ class _Reader:
             raise MeshportError("This STEP file has solids without size")
         root = Node("STEP", _UP @ np.diag([0.001, 0.001, 0.001, 1.0]))  # millimetres -> meters
         for n, (item, faces, placements, scale) in enumerate(ready):
-            # as close to the surface as gmsh comes at this detail on the part's largest curves
-            q = Quality(size / (4 * self.share ** 2) / scale, self.steps, size / 5000 / scale)
+            q = Quality(size * self.gap / scale, self.steps, size / 5000 / scale)
             positions, tri = faces if self.f[item].name in _TRIANGLES else self._mesh(faces, q)
             if not np.isfinite(positions).all():
                 raise ValueError("points without a place")

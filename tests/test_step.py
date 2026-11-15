@@ -358,3 +358,22 @@ def test_a_cone_needs_no_points_inside():
     tri = triangles(scene)
     assert welded_open_edges(scene) == 0 and len(tri) < 500
     assert volume(tri) == pytest.approx(math.pi * 36 * 10 / 3 * 1e-9, rel=1e-3)
+
+
+def test_fine_detail_does_not_overdo_it():
+    """Fine keeps a sphere within a 45,000th of its size: not the triangles of twice as close."""
+    tri = triangles(step.read(solid(sphere, 7), detail="fine"))
+    assert open_edges(tri) == 0 and len(tri) < 150_000
+    assert volume(tri) == pytest.approx(4 / 3 * math.pi * 343 * 1e-9, rel=2e-4)
+
+
+def test_neighbours_are_worked_out_once(monkeypatch):
+    """Which triangles share an edge is kept up through every cut and swap, not found again each round."""
+    from meshport import stepmesh
+
+    calls = []
+    pairs = stepmesh.Mesher._pairs
+    monkeypatch.setattr(stepmesh.Mesher, "_pairs", lambda self, sub: calls.append(len(sub)) or pairs(self, sub))
+    tri = triangles(step.read(solid(torus, 10, 3)))
+    assert len(calls) == 1 and open_edges(tri) == 0
+    assert volume(tri) == pytest.approx(2 * math.pi ** 2 * 10 * 9 * 1e-9, rel=1e-3)
