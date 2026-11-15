@@ -3,12 +3,14 @@
     python benchmarks/make_step_holdout.py OUT_DIR [--count 30] [--seed 20261114]
 
 The parts are not the ones the reader was fixed on: blocks with holes, bosses and rounded edges,
-turned profiles, heaps of primitives joined and cut, blocks cut by a free-form patch, extruded and
-turned spline profiles, cones cut by planes (along their axis, along their side or across: the
-cuts are hyperbolas, parabolas and ellipses), each in millimetres, inches or metres. They are built with gmsh's geometry
+turned profiles, heaps of primitives joined and cut, blocks cut by a free-form patch, closed spline
+outlines (periodic B-splines) extruded, drilled or cut into a block, spline profiles turned, cones
+cut by planes (along their axis, along their side or across: the cuts are hyperbolas, parabolas
+and ellipses), each in millimetres, inches or metres. They are built with gmsh's geometry
 kernel (pip install gmsh), which also gives each part's volume and area (OUT_DIR/truth.json, in
 millimetres). A recipe the kernel can't build is drawn again from the next number; the same seed
-makes the same set.
+makes the same set as long as the recipes stay as they are (they were widened between sets, so an
+earlier set is not made again by this file: its own commit made it).
 """
 
 from __future__ import annotations
@@ -130,13 +132,27 @@ def patch_block(r: random.Random) -> None:
         occ.cut(left, [(3, occ.addCylinder(a / 2, b / 2, -1, 0, 0, 50, r.uniform(3, min(a, b) / 4)))])
 
 
+def closed_outline(r: random.Random, near: float, far: float, z: float = 0.0, x: float = 0.0, y: float = 0.0) -> int:
+    """A flat face inside a closed spline through 5 to 8 points around (x, y): a periodic B-spline."""
+    n = r.randint(5, 8)
+    pts = [(x + r.uniform(near, far) * math.cos(2 * math.pi * k / n), y + r.uniform(near, far) * math.sin(2 * math.pi * k / n))
+           for k in range(n)]
+    tags = [occ.addPoint(px, py, z) for px, py in pts]
+    return occ.addPlaneSurface([occ.addCurveLoop([occ.addBSpline(tags + tags[:1])])])
+
+
 def spline_part(r: random.Random) -> None:
-    if r.random() < 0.5:  # a closed spline outline, extruded
-        n = r.randint(5, 8)
-        pts = [(r.uniform(8, 16) * math.cos(2 * math.pi * k / n), r.uniform(8, 16) * math.sin(2 * math.pi * k / n)) for k in range(n)]
-        tags = [occ.addPoint(x, y, 0) for x, y in pts]
-        face = occ.addPlaneSurface([occ.addCurveLoop([occ.addBSpline(tags + tags[:1])])])
-        occ.extrude([(2, face)], 0, 0, r.uniform(5, 20))
+    kind = r.random()
+    if kind < 0.4:  # a closed spline outline, extruded, sometimes with a round hole through it
+        height = r.uniform(5, 20)
+        body = occ.extrude([(2, closed_outline(r, 8, 16))], 0, 0, height)
+        if r.random() < 0.4:
+            occ.cut([(d, t) for d, t in body if d == 3], [(3, occ.addCylinder(0, 0, -1, 0, 0, height + 2, r.uniform(1.5, 5)))])
+    elif kind < 0.65:  # a block with a closed spline outline cut into it, right through or part of the way
+        a, b, c = r.uniform(40, 70), r.uniform(40, 60), r.uniform(8, 25)
+        depth = c + 2 if r.random() < 0.5 else r.uniform(0.3, 0.8) * c
+        tool = occ.extrude([(2, closed_outline(r, 6, 14, c + 1 - depth, a / 2, b / 2))], 0, 0, depth + 1)
+        occ.cut([(3, occ.addBox(0, 0, 0, a, b, c))], [(d, t) for d, t in tool if d == 3])
     else:  # an open spline profile, turned
         z, pts = 0.0, []
         for _ in range(r.randint(4, 6)):
@@ -170,7 +186,7 @@ def cut_cone(r: random.Random) -> None:
         occ.cut(body, [(3, occ.addCylinder(0, 0, -1, 0, 0, height + 2, r.uniform(0.1, 0.3) * radius))])
 
 
-RECIPES = (block, block, turned, heap, heap, patch_block, spline_part, cut_cone, cut_cone)
+RECIPES = (block, block, turned, heap, heap, patch_block, spline_part, spline_part, cut_cone, cut_cone)
 
 
 def build(seed: int, path: Path) -> dict | None:
