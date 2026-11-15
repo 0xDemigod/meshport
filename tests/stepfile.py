@@ -45,6 +45,21 @@ class StepWriter:
     def circle(self, a, b, placement, radius) -> str:
         return self.add(f"EDGE_CURVE('',{a},{b},{self.add(f'CIRCLE({chr(39)}{chr(39)},{placement},{num(radius)})')},.T.)")
 
+    def arcs(self, a, b, placement, radius, turns=(0.0, 0.4, 1.0)) -> str:
+        """A whole circle as an edge again, but given as a composite curve: arcs of it joined end to
+        end, the last one written back to front and marked as such."""
+        q = "''"
+        circle = self.add(f"CIRCLE({q},{placement},{num(radius)})")
+        segments = []
+        for k in range(len(turns) - 1):
+            t0, t1, back = turns[k], turns[k + 1], k == len(turns) - 2
+            ends = [f"(PARAMETER_VALUE({num(2 * math.pi * t)}))" for t in ((t1, t0) if back else (t0, t1))]
+            flag = ".F." if back else ".T."
+            arc = self.add(f"TRIMMED_CURVE({q},{circle},{ends[0]},{ends[1]},{flag},.PARAMETER.)")
+            segments.append(self.add(f"COMPOSITE_CURVE_SEGMENT(.CONTINUOUS.,{flag},{arc})"))
+        curve = self.add(f"COMPOSITE_CURVE({q},({','.join(segments)}),.F.)")
+        return self.add(f"EDGE_CURVE({q},{a},{b},{curve},.T.)")
+
     def loop(self, edges) -> str:
         oriented = [self.add(f"ORIENTED_EDGE('',*,*,{e},{'.T.' if forward else '.F.'})") for e, forward in edges]
         return self.add(f"EDGE_LOOP('',({','.join(oriented)}))")
@@ -119,12 +134,13 @@ def box(w: StepWriter, a: float, b: float, c: float, origin=(0.0, 0.0, 0.0)) -> 
     return w.solid(faces)
 
 
-def cylinder(w: StepWriter, r: float, h: float, seam: bool = True, offset: float = 0.0) -> str:
+def cylinder(w: StepWriter, r: float, h: float, seam: bool = True, offset: float = 0.0, pieces: bool = False) -> str:
     """seam: the side is one loop that runs up and down a seam (as most systems write it), or else
     two loops, the bottom and the top circle. offset: the side is given as a surface that far off a
-    thinner cylinder."""
+    thinner cylinder. pieces: the two circles are given as composite curves."""
     a, b = w.vertex((r, 0, 0)), w.vertex((r, 0, h))
-    bottom, top = w.circle(a, a, w.placement(), r), w.circle(b, b, w.placement((0, 0, h)), r)
+    circle = w.arcs if pieces else w.circle
+    bottom, top = circle(a, a, w.placement(), r), circle(b, b, w.placement((0, 0, h)), r)
     side = w.add(f"CYLINDRICAL_SURFACE('',{w.placement()},{num(r - offset)})")
     if offset:
         side = w.add(f"OFFSET_SURFACE('',{side},{num(offset)},.F.)")

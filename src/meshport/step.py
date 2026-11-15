@@ -25,6 +25,7 @@ from .step21 import Ref, Typed
 from .stepgeom import (
     BSplineCurve,
     BSplineSurface,
+    Composite,
     Cone,
     Conic,
     Cylinder,
@@ -182,6 +183,28 @@ class _Reader:
         elif name == "TRIMMED_CURVE":
             curve, agree = self._curve(a[1], depth + 1)
             got = curve, agree == (a[4] == "T")
+        elif name == "COMPOSITE_CURVE":
+            pieces = []
+            for segment in a[1]:
+                seg = self.f[segment]
+                if seg.name != "COMPOSITE_CURVE_SEGMENT":
+                    raise _unread(seg.name)
+                piece = self.f[seg.args[2]]
+                curve, agree = self._curve(seg.args[2], depth + 1)
+                if piece.name == "TRIMMED_CURVE":  # it runs from its first end to its second, whichever way that is on its curve
+                    ends = [self._trim(curve, piece.args[2]), self._trim(curve, piece.args[3])]
+                elif isinstance(curve, BSplineCurve):
+                    ends = list(curve.evaluate(np.array([curve.lo, curve.hi]), wrap=False))
+                else:
+                    raise _unread(f"{self._kind(piece, 'CURVE')} as a piece of a COMPOSITE_CURVE")
+                if seg.args[1] != "T":
+                    ends, agree = ends[::-1], not agree
+                pieces.append((curve, ends[0], ends[1], agree))
+            marks = np.array([p for _, start, end, _ in pieces for p in (start, end)])
+            reach = 1e-4 * float(np.linalg.norm(marks.max(0) - marks.min(0)))
+            if any(np.linalg.norm(marks[i] - marks[i + 1]) > reach for i in range(1, len(marks) - 1, 2)):
+                raise ValueError(f"the pieces of composite curve #{ref} don't join end to end")
+            got = Composite(pieces), True
         elif _is_spline(name, "CURVE"):
             base, rest, weights, kind = self._spline_parts(inst, "CURVE", 5)
             degree = int(base[0])
@@ -197,6 +220,24 @@ class _Reader:
             raise _unread(name)
         self.cache["curve", ref] = got
         return got
+
+    def _trim(self, curve, ends) -> np.ndarray:
+        """Where a trimmed curve starts or ends: the point given, or the point at the parameter given."""
+        for end in ends:
+            if isinstance(end, Ref):
+                return self._point(end)
+        for end in ends:
+            if isinstance(end, Typed) and end[0] == "PARAMETER_VALUE" and not isinstance(curve, Composite):
+                t = float(end[1][0]) * (self.angle if isinstance(curve, Conic) else 1.0)
+                return curve.evaluate(np.array([t]))[0]
+        raise ValueError("a trimmed curve without ends")
+
+    def _swept(self, ref):
+        """The curve a surface is swept from: one curve, not pieces."""
+        curve = self._curve(ref)[0]
+        if isinstance(curve, Composite):
+            raise _unread("a COMPOSITE_CURVE swept into a surface")
+        return curve
 
     def _surface(self, ref, depth: int = 0):
         got = self.cache.get(("surface", ref))
@@ -221,9 +262,9 @@ class _Reader:
             if axis.name != "AXIS1_PLACEMENT":
                 raise _unread(axis.name)
             turn = self._direction(axis.args[2])
-            got = Revolution(self._curve(a[1])[0], self._point(axis.args[1]), [0.0, 0.0, 1.0] if turn is None else turn)
+            got = Revolution(self._swept(a[1]), self._point(axis.args[1]), [0.0, 0.0, 1.0] if turn is None else turn)
         elif name == "SURFACE_OF_LINEAR_EXTRUSION":
-            got = Extrusion(self._curve(a[1])[0], self._vector(a[2]))
+            got = Extrusion(self._swept(a[1]), self._vector(a[2]))
         elif name == "RECTANGULAR_TRIMMED_SURFACE":
             got = self._surface(a[1], depth + 1)
         elif name == "OFFSET_SURFACE":

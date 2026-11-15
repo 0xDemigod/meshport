@@ -393,3 +393,16 @@ def test_memory_stays_near_the_size_of_the_result():
         tracemalloc.stop()
     assert 80_000 * 50 < len(raw) < 150_000 * 50
     assert peak < 30 * 2 ** 20, f"{peak / 2 ** 20:.0f} MB"
+
+
+def test_composite_curves():
+    """Edges given as curves joined end to end, some pieces written back to front."""
+    data = solid(cylinder, 5, 20, pieces=True)
+    tri = triangles(step.read(data))
+    assert open_edges(tri) == 0
+    assert volume(tri) == pytest.approx(math.pi * 25 * 20 * 1e-9, rel=1e-3)
+    assert area(tri) == pytest.approx(2 * math.pi * 5 * 25 * 1e-6, rel=1e-3)
+    wrong = data.replace(b"COMPOSITE_CURVE_SEGMENT(.CONTINUOUS.,.F.,", b"COMPOSITE_CURVE_SEGMENT(.CONTINUOUS.,.T.,")
+    assert wrong != data
+    with pytest.raises(MeshportError):  # a piece gone along the wrong way no longer meets the next: refused, not guessed at
+        step.read(wrong)

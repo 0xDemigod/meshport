@@ -304,6 +304,42 @@ class BSplineCurve:
 
 # ---- surfaces
 
+class Composite:
+    """Curves joined end to end. pieces: (the curve, where on it the piece starts, where it ends,
+    whether the piece runs the way its curve does)."""
+    period = None
+
+    def __init__(self, pieces: list):
+        if not pieces:
+            raise ValueError("a composite curve without pieces")
+        self.pieces = pieces
+
+    def box(self):
+        return np.concatenate([c.box() for c, _, _, _ in self.pieces] + [np.stack([s, e]) for _, s, e, _ in self.pieces])
+
+    def sample(self, a, b, sense, same, q):
+        runs = [c.sample(s, e, way, float(np.linalg.norm(e - s)) <= q.snap, q) for c, s, e, way in self.pieces]
+        line = np.concatenate([runs[0]] + [r[1:] for r in runs[1:]])
+        if not sense:
+            line = line[::-1]
+        step = line[1:] - line[:-1]
+        len2 = np.maximum(np.einsum("ij,ij->i", step, step), 1e-300)
+
+        def along(p) -> float:  # how many pieces of the line lie before the point of it nearest p
+            f = np.clip(np.einsum("ij,ij->i", p - line[:-1], step) / len2, 0.0, 1.0)
+            i = int(np.argmin(np.linalg.norm(line[:-1] + f[:, None] * step - p, axis=1)))
+            return i + float(f[i])
+
+        start, end = along(a), along(b)
+        first, last = math.floor(start) + 1, math.ceil(end)
+        if same or end <= start:  # once round and on, over the place where the line's two ends meet
+            inner = np.concatenate([line[first:-1], line[:last]])
+        else:
+            inner = line[first:last]
+        inner = inner[(np.linalg.norm(inner - a, axis=1) > q.snap) & (np.linalg.norm(inner - b, axis=1) > q.snap)]
+        return np.concatenate([[a], inner, [b]])
+
+
 class Surface:
     period: tuple = (None, None)   # how far along u and v until the surface meets itself again
     span: tuple = (TWO_PI, TWO_PI)  # a full turn of u and v, for cutting a pole into steps
