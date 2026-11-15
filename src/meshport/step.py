@@ -46,9 +46,10 @@ from .stepmesh import Mesher
 # the detail setting: (largest triangle as a share of the part's size, least segments per circle)
 DETAIL = {"coarse": (20, 12), "normal": (50, 24), "fine": (150, 48)}
 # How far a triangle may stand off the true surface, as a share of the part's size. gmsh at the same
-# detail comes this close on a part's largest curves at "fine", and half as close at the other two:
-# there the tighter figure is what keeps a part's volume within 0.1%.
-GAP = {"coarse": 1 / 1600, "normal": 1 / 10000, "fine": 1 / 45000}
+# detail comes this close on a part's largest curves at "fine" and nowhere near it at the other two:
+# "normal" is what keeps every part's volume within 0.1%, "coarse" what keeps it within 0.1% or as
+# close as gmsh's coarse on each of the parts this was measured on.
+GAP = {"coarse": 1 / 4000, "normal": 1 / 10000, "fine": 1 / 45000}
 MAX_POINTS = 30_000_000     # mesh points one file may make
 MAX_TRIANGLES = 30_000_000
 MAX_DEPTH = 32              # assemblies inside assemblies, curves that stand for other curves

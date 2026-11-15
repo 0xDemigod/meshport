@@ -406,3 +406,10 @@ def test_composite_curves():
     assert wrong != data
     with pytest.raises(MeshportError):  # a piece gone along the wrong way no longer meets the next: refused, not guessed at
         step.read(wrong)
+
+
+def test_coarse_is_not_too_coarse():
+    """Coarse keeps a triangle within a 4,000th of the part's size of the surface: a cylinder loses a 600th of its volume, not a 250th."""
+    tri = triangles(step.read(solid(cylinder, 5, 20), detail="coarse"))
+    assert open_edges(tri) == 0 and len(tri) < 400
+    assert volume(tri) == pytest.approx(math.pi * 25 * 20 * 1e-9, rel=2.5e-3)
