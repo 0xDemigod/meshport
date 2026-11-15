@@ -119,6 +119,9 @@ class Line:
     def evaluate(self, t):
         return self.point + np.asarray(t, np.float64)[:, None] * self.direction
 
+    def slope(self, t):
+        return self.evaluate(t), np.tile(self.direction, (len(t), 1))
+
     def invert(self, p):
         return (p - self.point) @ self.direction / self.len2
 
@@ -143,6 +146,10 @@ class Conic:
     def evaluate(self, t):
         t = np.asarray(t, np.float64)
         return self.o + self.a * np.cos(t)[:, None] * self.x + self.b * np.sin(t)[:, None] * self.y
+
+    def slope(self, t):
+        t = np.asarray(t, np.float64)
+        return self.evaluate(t), -self.a * np.sin(t)[:, None] * self.x + self.b * np.cos(t)[:, None] * self.y
 
     def invert(self, p):
         d = p - self.o
@@ -259,6 +266,9 @@ class BSplineCurve:
             return point
         dh = np.einsum("ni,nik->nk", slopes, c)
         return point, (dh[:, :3] - point * dh[:, 3:]) / h[:, 3:]
+
+    def slope(self, t):
+        return self.evaluate(t, slope=True)
 
     def invert(self, p):
         if self._grid is None:
@@ -628,6 +638,17 @@ class Revolution(Surface):
         h, _, rad = self._radial(self.curve.evaluate(uv[:, 1]))
         return self.a + h[:, None] * self.z + rad * np.cos(u) + np.cross(self.z, rad) * np.sin(u)
 
+    def slopes(self, uv):
+        u = uv[:, :1]
+        c, dc = self.curve.slope(uv[:, 1])
+        h, _, rad = self._radial(c)
+        dh = dc @ self.z
+        drad = dc - dh[:, None] * self.z
+        cos, sin = np.cos(u), np.sin(u)
+        return (self.a + h[:, None] * self.z + rad * cos + np.cross(self.z, rad) * sin,
+                -rad * sin + np.cross(self.z, rad) * cos,
+                dh[:, None] * self.z + drad * cos + np.cross(self.z, drad) * sin)
+
     def _profile(self, t):
         h, rho, _ = self._radial(self.curve.evaluate(t))
         return np.stack([rho, h], axis=1)
@@ -667,6 +688,10 @@ class Extrusion(Surface):
 
     def evaluate(self, uv):
         return self.curve.evaluate(uv[:, 0]) + uv[:, 1:] * self.v
+
+    def slopes(self, uv):
+        c, dc = self.curve.slope(uv[:, 0])
+        return c + uv[:, 1:] * self.v, dc, np.tile(self.v, (len(uv), 1))
 
     def _shadow(self, pts):
         return pts - (pts @ self.z)[:, None] * self.z

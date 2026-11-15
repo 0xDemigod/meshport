@@ -291,10 +291,23 @@ class _Flat:
     def to_xyz(self, xy):
         return self.s.evaluate(xy / self.scale)
 
-    def gap(self, a, b, mid):
+    def lift(self, xy, chord):
+        """(where on the solid the layout points are, how far the surface there is from the chord points
+        they stand for)."""
+        uv = xy / self.scale
         if self.s.kind == "cone":  # how far the chord is from the cone itself: an edge up to the tip lies
-            return self.s.distance((a + b) / 2, None)  # in it, whichever of the tip's points it was laid out to
-        return _norm(mid - (a + b) / 2)
+            return self.s.evaluate(uv), self.s.distance(chord, None)  # in it, whichever of the tip's points it was laid out to
+        if not self.s.wavy:
+            pts = self.s.evaluate(uv)
+            return pts, _norm(pts - chord)
+        # free-form: only what stands off the surface counts, not what slid along it (its parameters
+        # need not run evenly, so the middle of an edge in the layout need not be its middle on the solid)
+        pts, normals = self.s.point_normal(uv)
+        d = pts - chord
+        gap = np.abs(np.einsum("ij,ij->i", d, normals))
+        bare = np.einsum("ij,ij->i", normals, normals) < 0.25
+        gap[bare] = _norm(d[bare])
+        return pts, gap
 
 
 class _Stereo:
@@ -316,8 +329,8 @@ class _Stereo:
         d = np.einsum("ij,ij->i", xy, xy)[:, None]
         return self.s.o + self.s.r * (2 * xy[:, :1] * self.e1 + 2 * xy[:, 1:] * self.e2 + (d - 1) * self.q) / (d + 1)
 
-    def gap(self, a, b, mid):
-        return self.s.r - _norm((a + b) / 2 - self.s.o)
+    def lift(self, xy, chord):
+        return self.to_xyz(xy), np.abs(self.s.r - _norm(chord - self.s.o))
 
 
 def _unseamed(loops: list) -> list:
@@ -757,18 +770,17 @@ class Mesher:
             hot[h1[near] // 3] = hot[h2[near] // 3] = True
             work = work[hot]
 
-    def _lift(self, faces, xy, a, b):
-        """(where on the solid the layout points xy are, how far that is from the chords a to b they
-        are the middles of)."""
+    def _lift(self, faces, xy, chord):
+        """(where on the solid the layout points xy are, how far the surface there is from the chord
+        points they stand for)."""
         pts, gap = np.empty((len(xy), 3)), np.empty(len(xy))
         order = np.argsort(faces, kind="stable")
         ordered = faces[order]
         cuts = np.flatnonzero(np.diff(ordered)) + 1
         for lo, hi in zip(np.r_[0, cuts], np.r_[cuts, len(order)]):
             if hi > lo:
-                idx, chart = order[lo:hi], self.charts[ordered[lo]]
-                pts[idx] = chart.to_xyz(xy[idx])
-                gap[idx] = chart.gap(a[idx], b[idx], pts[idx])
+                idx = order[lo:hi]
+                pts[idx], gap[idx] = self.charts[ordered[lo]].lift(xy[idx], chord[idx])
         return pts, gap
 
     def _refine(self) -> None:
@@ -778,37 +790,49 @@ class Mesher:
         q = self.q
         wavy = np.array([s.wavy for s in self.surfaces], bool)
         active = np.array([not s.flat for s in self.surfaces], bool)
+        fine = np.zeros(0, np.int64)  # the edges already found close enough (their two points, sorted): not looked at again
         for _ in range(MAX_ROUNDS):
             sel = np.flatnonzero(active[self.tface])
             if not len(sel):
                 return
             sub, subface = self.tri[sel], self.tface[sel]
             h1, h2, a, b = self._pairs(sub)
-            va, vb = a[h1], b[h1]
+            key = (np.minimum(a[h1], b[h1]) << 32) | np.maximum(a[h1], b[h1])
+            if len(fine) and len(key):
+                at = np.minimum(np.searchsorted(fine, key), len(fine) - 1)
+                new = np.flatnonzero(fine[at] != key)
+            else:
+                new = np.arange(len(key))
+            va, vb = a[h1[new]], b[h1[new]]
             face = self.vface[va]
             pa, pb = self.xyz[va], self.xyz[vb]
             mid_xy = (self.xy[va] + self.xy[vb]) / 2
-            mid, gap = self._lift(face, mid_xy, pa, pb)
-            gap = np.maximum(gap - (self.off[va] + self.off[vb]) / 2, 0.0)  # what the surface adds to the ends' own error
+            mid, gap = self._lift(face, mid_xy, (pa + pb) / 2)
             w = np.flatnonzero(wavy[face])
             if len(w):  # a chord may cross such a surface at its middle and still be far off elsewhere
                 for f in (1 / 3, 2 / 3):
                     at, chord = self.xy[va[w]] * (1 - f) + self.xy[vb[w]] * f, pa[w] * (1 - f) + pb[w] * f
-                    gap[w] = np.maximum(gap[w], 1.125 * _norm(self._lift(face[w], at, chord, chord)[0] - chord))
+                    gap[w] = np.maximum(gap[w], 1.125 * self._lift(face[w], at, chord)[1])
+            gap = np.maximum(gap - (self.off[va] + self.off[vb]) / 2, 0.0)  # what the surface adds to the ends' own error
             length = _norm(pb - pa)
-            cut = q.split(gap, length, SLACK)
+            far = q.split(gap, length, SLACK)
+            fine = np.union1d(fine, key[new[~far]])
+            # from here on: only the edges that are too far off
+            new, va, vb, face, pa, pb, mid_xy, mid, gap, length = (x[far] for x in (new, va, vb, face, pa, pb, mid_xy, mid, gap, length))
+            inner = np.zeros(len(sub), np.int64)  # a triangle with no edge inside its face can only take a point
+            np.add.at(inner, np.concatenate([h1, h2]) // 3, 1)
+            h1, h2 = h1[new], h2[new]
+            cut = np.ones(len(h1), bool)
             # (not where a corner of one of the edge's triangles already sits at its middle: a second point there helps nothing)
             vc, vd = sub[h1 // 3, (h1 % 3 + 2) % 3], sub[h2 // 3, (h2 % 3 + 2) % 3]
             cut &= (_norm(self.xyz[vc] - mid) > NEARBY * length) & (_norm(self.xyz[vd] - mid) > NEARBY * length)
             centre = np.zeros(len(sub), bool)
             centre_xy = centre_xyz = None
-            inner = np.zeros(len(sub), np.int64)  # a triangle with no edge inside its face can only take a point
-            np.add.at(inner, np.concatenate([h1, h2]) // 3, 1)
             lone = np.flatnonzero((inner == 0) & active[subface])
             if len(lone):
                 corners = self.xyz[sub[lone]].mean(1)
                 c_xy = self.xy[sub[lone]].mean(1)
-                c_xyz = self._lift(subface[lone], c_xy, corners, corners)[0]
+                c_xyz = self._lift(subface[lone], c_xy, corners)[0]
                 off = _norm(c_xyz - corners) > 1.5 * q.tol
                 centre[lone[off]] = True
                 centre_xy, centre_xyz = c_xy[off], c_xyz[off]
