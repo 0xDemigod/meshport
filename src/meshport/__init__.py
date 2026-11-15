@@ -106,12 +106,19 @@ def _sniff(data: bytes) -> str | None:
     return None
 
 
-def read(data: bytes, fmt: str | None = None, base_dir: str | os.PathLike | None = None) -> Scene:
-    """Parse file bytes. The format is detected from the content when not given."""
+def read(data: bytes, fmt: str | None = None, base_dir: str | os.PathLike | None = None, detail: str | None = None) -> Scene:
+    """Parse file bytes. The format is detected from the content when not given. detail ("coarse",
+    "normal" or "fine"; normal when not given) is how closely the triangles made from a STEP file
+    follow its surfaces."""
     fmt = fmt or _sniff(data)
     if fmt is None:
         raise MeshportError("Couldn't tell what kind of 3D file this is")
-    return _module(fmt).read(data, base_dir)
+    mod = _module(fmt)
+    if detail is None:
+        return mod.read(data, base_dir)
+    if fmt.lower().lstrip(".") not in ("step", "stp"):
+        raise MeshportError("Detail is for STEP files: other files hold their triangles already")
+    return mod.read(data, base_dir, detail)
 
 
 def write(scene: Scene, fmt: str, ascii: bool = False) -> bytes:
@@ -136,11 +143,11 @@ def write(scene: Scene, fmt: str, ascii: bool = False) -> bytes:
     return mod.write(scene)
 
 
-def load(path: str | os.PathLike, fmt: str | None = None) -> Scene:
-    """Read a file. External textures are looked up next to it."""
+def load(path: str | os.PathLike, fmt: str | None = None, detail: str | None = None) -> Scene:
+    """Read a file. External textures are looked up next to it. detail: as for read()."""
     path = Path(path)
     data = path.read_bytes()
-    return read(data, fmt or _sniff(data) or path.suffix, path.parent)
+    return read(data, fmt or _sniff(data) or path.suffix, path.parent, detail)
 
 
 def save(scene: Scene, path: str | os.PathLike, fmt: str | None = None, ascii: bool = False) -> list[Path]:

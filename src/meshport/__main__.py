@@ -15,11 +15,13 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("src", help="file to read")
     ap.add_argument("dst", nargs="?", help="file to write (omit to print what's inside)")
     ap.add_argument("--ascii", action="store_true", help="write FBX as text (ASCII) instead of binary")
+    ap.add_argument("--detail", choices=("coarse", "normal", "fine"),
+                    help="how closely the triangles made from a STEP file follow its surfaces (default: normal)")
     ap.add_argument("--version", action="version", version=f"meshport {__version__}")
     args = ap.parse_args(argv)
     try:
         start = time.perf_counter()
-        scene = load(args.src)
+        scene = load(args.src, detail=args.detail)
         if args.dst is None:
             for node, _ in scene.walk():
                 if node.mesh is not None:

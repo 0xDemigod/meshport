@@ -112,11 +112,13 @@ CAD files hold exact solids: faces cut out of planes, cylinders, cones, spheres,
 
 ```
 meshport part.step part.stl
+meshport part.step part.stl --detail fine     # coarse, normal (the default) or fine
 ```
 
 ```python
-from meshport import step
-scene = step.read(open("part.step", "rb").read(), detail="fine")   # "coarse", "normal" (the default) or "fine"
+import meshport
+scene = meshport.load("part.step", detail="fine")   # or step.read(data, detail="fine") on the file's bytes
+meshport.save(scene, "part.stl")                    # written a part at a time: the file is never held in memory
 ```
 
 The detail sets how far a triangle may stand off the true surface: a 4,000th of the part's size at coarse, a 10,000th at normal, a 45,000th at fine.

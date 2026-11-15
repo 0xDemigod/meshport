@@ -469,3 +469,31 @@ def test_a_saved_stl_costs_little_memory_a_triangle(tmp_path):
     count = (len(raw) - 84) // 50
     assert count > 100_000 and raw == meshport.write(step.read(data, detail="fine"), "stl")  # the same file either way
     assert peak < 150 * count, f"{peak / count:.0f} bytes a triangle"
+
+
+def test_detail_on_the_command_line(tmp_path, capsys):
+    from meshport.__main__ import main
+
+    part = tmp_path / "part.step"
+    part.write_bytes(solid(cylinder, 5, 20))
+    sizes = {}
+    for detail in ("coarse", "normal", "fine"):
+        assert main([str(part), str(tmp_path / f"{detail}.stl"), "--detail", detail]) == 0
+        sizes[detail] = (tmp_path / f"{detail}.stl").stat().st_size
+    assert sizes["coarse"] < sizes["normal"] < sizes["fine"]
+    assert main([str(part), str(tmp_path / "plain.stl")]) == 0  # normal when nothing is said
+    assert (tmp_path / "plain.stl").read_bytes() == (tmp_path / "normal.stl").read_bytes()
+    assert (tmp_path / "plain.stl").read_bytes() != (tmp_path / "fine.stl").read_bytes()
+    # controls: a level there isn't, and a file that holds triangles already
+    with pytest.raises(SystemExit) as stop:
+        main([str(part), str(tmp_path / "x.stl"), "--detail", "finest"])
+    assert stop.value.code == 2 and not (tmp_path / "x.stl").exists()
+    meshport.save(meshport.load(part), tmp_path / "part.glb")
+    capsys.readouterr()
+    assert main([str(tmp_path / "part.glb"), str(tmp_path / "y.stl"), "--detail", "fine"]) == 1
+    assert "STEP" in capsys.readouterr().err and not (tmp_path / "y.stl").exists()
+    with pytest.raises(SystemExit):
+        main(["--help"])
+    assert "--detail" in capsys.readouterr().out
+    assert len(triangles(meshport.load(part, detail="fine"))) > len(triangles(meshport.load(part)))
+
