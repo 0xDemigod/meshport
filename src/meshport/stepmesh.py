@@ -72,6 +72,15 @@ def _nearest_pairs(p: np.ndarray, a: np.ndarray, count: int) -> np.ndarray:
     return places[np.lexsort((places, gaps))[:count]]
 
 
+def _overlaps(uv: np.ndarray, period: tuple, edges: list) -> bool:
+    """Whether a loop that walks one of its edges both ways (a seam: the face is cut open there, all
+    the way round) still reaches further round than one whole turn. Such a face would lie over itself;
+    files have them where a hole sits on the seam and the walk along the seam runs the other way round
+    than the surface does, and laid out as it runs the hole would be added to the face, not taken out."""
+    both = any(len(a) == len(b) and len(a) > 1 and (a == b[::-1]).all() for i, a in enumerate(edges) for b in edges[i + 1:])
+    return both and any(p and float(np.ptp(uv[:, c])) > p * (1 + 1e-6) for c, p in enumerate(period))
+
+
 def _join_holes(pts: np.ndarray, ring: list, holes: list) -> list:
     """The counter-clockwise ring with every (clockwise) hole joined in by a cut there and back, from
     a point of the hole to a point of the ring that it can see past everything else."""
@@ -419,6 +428,10 @@ class Mesher:
             return
         made = [lp for lp in (self._laid(s, segs) for segs in loops) if lp is not None]
         closed = [lp for lp in made if lp.wind == (0, 0)]
+        for lp, segs in zip(made, [segs for segs in loops if segs]):
+            if lp.wind == (0, 0) and _overlaps(lp.uv, s.period, [g for g, _ in segs]):
+                raise MeshportError(f"A face of this STEP file is cut open along its {s.kind}'s seam and yet runs on past it, "
+                                    "over itself: meshport can't lay that out")
         winding = [lp for lp in made if lp.wind != (0, 0)]
         if winding:
             axes = {0 if lp.wind[1] == 0 else 1 for lp in winding}
@@ -553,6 +566,8 @@ class Mesher:
             pieces.append((uv, gid, xyz, int(at[0]), int(at[-1])))
         if not pieces:
             return None
+        # how far round the surface the edges take the loop, all told: what a pole's own edge must undo
+        self._net = [sum(float(uv[-1, c] - uv[0, c]) for uv, *_ in pieces) if per[c] else 0.0 for c in (0, 1)]
         uvs, gids, xyzs = [], [], []
 
         def emit(uv, gid, xyz):
@@ -607,9 +622,12 @@ class Mesher:
             self._biased = 1
         gap = uv[0, c] - end[c]
         if per[c] and abs(gap) < 1e-9 * per[c] and len(prev[1]) == len(piece[1]) and (prev[1] == piece[1][::-1]).all():
-            # up a seam to the pole and straight back down it: the face goes all the way around
+            # up a seam to the pole and straight back down it: the face goes all the way around, back the
+            # way the rest of the loop came (or, when the rest goes nowhere, the way that keeps the face on the left)
             toward = 1.0 if value >= prev[0][-2, fixed] else -1.0
             gap = -toward * per[c] if c == 0 else toward * per[c]
+            if round(self._net[c] / per[c]):
+                gap = -round(self._net[c] / per[c]) * per[c]
             uv[:, c] += gap
         if abs(gap) > 1e-9 * s.span[c]:
             emit(end[None], prev[1][-1:], prev[2][-1:])

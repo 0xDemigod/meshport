@@ -321,3 +321,20 @@ def parabola_prism(w: StepWriter, f: float, c: float, t: float, how: str = "plai
     curved = w.face(swept, [[(par1, True), (up_b, False), (par0, False), (up_a, True)]], same=False)
     return w.solid([bottom, top, flat, curved])
 
+
+def pitted_cylinder(w: StepWriter, r: float, h: float, pit: float, depth: float) -> str:
+    """A cylinder with a cone-shaped pit in its top, written as a CAD kernel writes a cone's tip: one
+    loop around the rim, down a seam to the tip and straight back up it. The cone faces into the pit,
+    so the face looks the other way than its surface."""
+    a, b, c, tip = w.vertex((r, 0, 0)), w.vertex((r, 0, h)), w.vertex((pit, 0, h)), w.vertex((0, 0, h - depth))
+    bottom, top = w.circle(a, a, w.placement(), r), w.circle(b, b, w.placement((0, 0, h)), r)
+    rim = w.circle(c, c, w.placement((0, 0, h)), pit)
+    seam, dive = w.line(a, b, (r, 0, 0), (r, 0, h)), w.line(c, tip, (pit, 0, h), (0, 0, h - depth))
+    side = w.add(f"CYLINDRICAL_SURFACE('',{w.placement()},{num(r)})")
+    cone_ = w.add(f"CONICAL_SURFACE('',{w.placement((0, 0, h - depth))},0.,{num(math.atan2(pit, depth))})")
+    wall = w.face(side, [[(bottom, True), (seam, True), (top, False), (seam, False)]])
+    floor = w.face(w.add(f"PLANE('',{w.placement((0, 0, 0), (0, 0, -1))})"), [[(bottom, False)]])
+    roof = w.face(w.add(f"PLANE('',{w.placement((0, 0, h))})"), [[(top, True)], [(rim, False)]])
+    hollow = w.face(cone_, [[(rim, True), (dive, True), (dive, False)]], same=False)
+    return w.solid([wall, floor, roof, hollow])
+

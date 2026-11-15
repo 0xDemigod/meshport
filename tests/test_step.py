@@ -19,6 +19,7 @@ from stepfile import (
     cut_cone_volume,
     cylinder,
     parabola_prism,
+    pitted_cylinder,
     sphere,
     torus,
 )
@@ -496,4 +497,30 @@ def test_detail_on_the_command_line(tmp_path, capsys):
         main(["--help"])
     assert "--detail" in capsys.readouterr().out
     assert len(triangles(meshport.load(part, detail="fine"))) > len(triangles(meshport.load(part)))
+
+
+@pytest.mark.parametrize("detail, close", [("coarse", 3e-3), ("normal", 1e-3), ("fine", 3e-4)])
+def test_a_cone_shaped_pit(detail, close):
+    """A cone's tip reached up a seam and back, on a face that looks the other way than its cone."""
+    exact = math.pi * (25 * 10 - 9 * 4 / 3) * 1e-9
+    scene = step.read(solid(pitted_cylinder, 5, 10, 3, 4), detail=detail)
+    tri = triangles(scene)
+    assert welded_open_edges(scene) == 0
+    assert volume(tri) == pytest.approx(exact, rel=close)
+    assert volume(tri) != pytest.approx(math.pi * 250 * 1e-9, rel=close)  # the control: the cylinder without its pit
+
+
+def test_a_face_that_would_lie_over_itself_is_refused():
+    """A loop that walks a seam both ways covers its surface all the way round: one that still reaches
+    past a whole turn (a hole on the seam, drawn outside it) is refused, not meshed with the hole added."""
+    from meshport.stepmesh import _overlaps
+
+    turn = 2 * math.pi
+    seam, rim, hole = np.array([1, 2, 3]), np.array([3, 4, 5, 3]), np.array([2, 9, 2])
+    square = np.array([[0, 0], [turn, 0], [turn, 5], [0, 5.0]])
+    bulge = np.array([[0, 0], [turn, 0], [turn, 2], [turn + 0.5, 2.5], [turn, 3], [turn, 5], [0, 5.0]])
+    assert _overlaps(bulge, (turn, None), [rim, seam, hole, seam[::-1]])
+    assert not _overlaps(square, (turn, None), [rim, seam, seam[::-1]])  # the control: a whole turn and no more
+    assert not _overlaps(bulge, (turn, None), [rim, seam, hole])  # no seam walked both ways: a band may wind on (a thread)
+    assert not _overlaps(bulge, (None, None), [rim, seam, hole, seam[::-1]])  # nothing to go round
 
