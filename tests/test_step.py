@@ -18,7 +18,9 @@ from stepfile import (
     cut_cone,
     cut_cone_volume,
     cylinder,
+    hyperboloid,
     parabola_prism,
+    paraboloid,
     pitted_cylinder,
     sphere,
     torus,
@@ -540,3 +542,27 @@ def test_a_free_form_face_whose_edges_are_off_it(lift, shift, detail):
     true = triangles(step.read(plain.file([bump(plain, 0.4)], kind="MANIFOLD_SURFACE_SHAPE_REPRESENTATION")))
     assert area(triangles(scene)) == pytest.approx(area(true), rel=0.1)
 
+
+@pytest.mark.parametrize("detail, close", [("coarse", 3e-3), ("normal", 1e-3), ("fine", 3e-4)])
+def test_a_parabola_turned_into_a_bowl(detail, close):
+    exact = math.pi * 36 * 6 / 2 * 1e-9  # f = 1.5, rim radius 6: 6 deep, half of the cylinder around it
+    scene = step.read(solid(paraboloid, 1.5, 6), detail=detail)
+    tri = triangles(scene)
+    assert welded_open_edges(scene) == 0
+    assert volume(tri) == pytest.approx(exact, rel=close)
+    assert volume(tri) != pytest.approx(math.pi * 36 * 6 / 3 * 1e-9, rel=close)  # the control: a cone of that rim and depth
+
+
+@pytest.mark.parametrize("detail, close", [("coarse", 3e-3), ("normal", 1e-3), ("fine", 3e-4)])
+def test_a_hyperbola_turned_into_a_tower(detail, close):
+    exact = math.pi * 16 * 12 * (1 + 36 / (3 * 25)) * 1e-9  # a = 4, b = 5, from z = -6 to 6
+    scene = step.read(solid(hyperboloid, 4, 5, 6), detail=detail)
+    tri = triangles(scene)
+    assert welded_open_edges(scene) == 0
+    assert volume(tri) == pytest.approx(exact, rel=close)
+    assert volume(tri) != pytest.approx(math.pi * 16 * 12 * 1e-9, rel=close)  # the control: the cylinder through its waist
+
+
+def test_a_parabola_turned_about_an_axis_outside_its_plane_is_refused_by_name():
+    with pytest.raises(MeshportError, match="PARABOLA turned about an axis outside its plane"):
+        step.read(solid(paraboloid, 1.5, 6, (0, 0.6, 0.8)))

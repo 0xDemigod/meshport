@@ -239,13 +239,11 @@ class _Reader:
                 return curve.evaluate(np.array([t]))[0]
         raise ValueError("a trimmed curve without ends")
 
-    def _swept(self, ref, turned: bool = False):
+    def _swept(self, ref):
         """The curve a surface is swept from: one curve, not pieces."""
         curve = self._curve(ref)[0]
         if isinstance(curve, Composite):
             raise _unread("a COMPOSITE_CURVE swept into a surface")
-        if turned and isinstance(curve, (Hyperbola, Parabola)):
-            raise _unread(f"a {type(curve).__name__.upper()} turned into a surface")
         return curve
 
     def _surface(self, ref, depth: int = 0):
@@ -271,7 +269,13 @@ class _Reader:
             if axis.name != "AXIS1_PLACEMENT":
                 raise _unread(axis.name)
             turn = self._direction(axis.args[2])
-            got = Revolution(self._swept(a[1], True), self._point(axis.args[1]), [0.0, 0.0, 1.0] if turn is None else turn)
+            curve = self._swept(a[1])
+            try:
+                got = Revolution(curve, self._point(axis.args[1]), [0.0, 0.0, 1.0] if turn is None else turn)
+            except ValueError:
+                if not isinstance(curve, (Hyperbola, Parabola)):
+                    raise
+                raise _unread(f"a {type(curve).__name__.upper()} turned about an axis outside its plane") from None
         elif name == "SURFACE_OF_LINEAR_EXTRUSION":
             got = Extrusion(self._swept(a[1]), self._vector(a[2]))
         elif name == "RECTANGULAR_TRIMMED_SURFACE":

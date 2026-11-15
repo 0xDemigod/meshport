@@ -340,3 +340,30 @@ def pitted_cylinder(w: StepWriter, r: float, h: float, pit: float, depth: float)
     hollow = w.face(cone_, [[(rim, True), (dive, True), (dive, False)]], same=False)
     return w.solid([wall, floor, roof, hollow])
 
+
+def paraboloid(w: StepWriter, f: float, r: float, axis=(0, 0, 1)) -> str:
+    """A bowl: the parabola z = x^2 / (4 f) turned about its own axis, closed by a lid at the rim.
+    Half of the cylinder around it."""
+    h = r * r / (4 * f)
+    c, tip = w.vertex((r, 0, h)), w.vertex((0, 0, 0))
+    rim = w.circle(c, c, w.placement((0, 0, h)), r)
+    curve = w.add(f"PARABOLA('',{w.placement((0, 0, 0), (0, 1, 0), (0, 0, 1))},{num(f)})")
+    axis = w.add(f"AXIS1_PLACEMENT('',{w.point((0, 0, 0))},{w.direction(axis)})")
+    bowl = w.face(w.add(f"SURFACE_OF_REVOLUTION('',{curve},{axis})"), [[(rim, False)]], points=[tip])
+    lid = w.face(w.add(f"PLANE('',{w.placement((0, 0, h))})"), [[(rim, True)]])
+    return w.solid([bowl, lid])
+
+
+def hyperboloid(w: StepWriter, a: float, b: float, h: float) -> str:
+    """A cooling tower: the hyperbola x = a cosh t, z = b sinh t turned about the z axis, between
+    z = -h and z = h. Its volume is pi a^2 2 h (1 + h^2 / (3 b^2))."""
+    r = a * math.sqrt(1 + h * h / (b * b))
+    lo, hi = w.vertex((r, 0, -h)), w.vertex((r, 0, h))
+    bottom, top = w.circle(lo, lo, w.placement((0, 0, -h)), r), w.circle(hi, hi, w.placement((0, 0, h)), r)
+    curve = w.add(f"HYPERBOLA('',{w.placement((0, 0, 0), (0, -1, 0), (1, 0, 0))},{num(a)},{num(b)})")
+    axis = w.add(f"AXIS1_PLACEMENT('',{w.point((0, 0, 0))},{w.direction((0, 0, 1))})")
+    wall = w.face(w.add(f"SURFACE_OF_REVOLUTION('',{curve},{axis})"), [[(bottom, True)], [(top, False)]])
+    floor = w.face(w.add(f"PLANE('',{w.placement((0, 0, -h), (0, 0, -1))})"), [[(bottom, False)]])
+    roof = w.face(w.add(f"PLANE('',{w.placement((0, 0, h))})"), [[(top, True)]])
+    return w.solid([wall, floor, roof])
+

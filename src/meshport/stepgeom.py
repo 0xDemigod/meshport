@@ -721,7 +721,18 @@ class Revolution(Surface):
         self.period = (TWO_PI, curve.period)
         self.span = (TWO_PI, curve.period or (curve.hi - curve.lo if curve.hi - curve.lo < 1e8 else 1.0))
         poles = []
-        if not isinstance(curve, Line):
+        if isinstance(curve, _Open):
+            # A parabola or hyperbola turned about an axis in its own plane (a paraboloid, a hyperboloid):
+            # a point of the surface is found by turning it back into that plane, to the side the curve is on.
+            side = np.cross(curve.z, self.z)
+            reach = 1 + float(np.abs(curve.o - self.a).max())
+            if abs(float(curve.z @ self.z)) > 1e-9 or abs(float((self.a - curve.o) @ curve.z)) > 1e-9 * reach:
+                raise ValueError("turned about an axis outside its plane")
+            self.side = unit(side)
+            tip = curve.evaluate(np.array([0.0]))[0]  # the curve's own tip: a point of the axis when the axis is the curve's
+            if self._radial(tip[None])[1][0] <= 1e-9 * reach:
+                poles.append((1, 0.0, tip))
+        elif not isinstance(curve, Line):
             for end in (curve.lo, curve.hi):
                 c = curve.evaluate(np.array([end]))[0]
                 if self._radial(c[None])[1][0] <= 1e-9 * (1 + float(np.abs(c - self.a).max())) and not curve.period:
@@ -762,6 +773,13 @@ class Revolution(Surface):
             lo, hi = self._profile(np.array([0.0, 1.0]))
             along = hi - lo
             v = (target - lo) @ along / float(along @ along)
+        elif isinstance(c, _Open):
+            foot = self.a + h[:, None] * self.z
+            v = c.invert(foot + rho[:, None] * self.side)
+            miss = np.linalg.norm(self._profile(v) - target, axis=1)
+            other = c.invert(foot - rho[:, None] * self.side)  # (the far side of the axis, where the curve is there)
+            better = np.linalg.norm(self._profile(other) - target, axis=1) < miss - 1e-9 * (1 + rho)
+            v = np.where(better, other, v)
         else:
             v = nearest_param(self._profile, c.lo, c.hi, target)
         _, _, base = self._radial(c.evaluate(v))
