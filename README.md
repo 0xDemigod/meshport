@@ -1,6 +1,6 @@
 # meshport
 
-Read and write FBX, glTF, 3DS, USD, Alembic and OBJ, read Blender's .blend files and STEP CAD files, and write STL, in pure Python. No FBX SDK, no 3D app, no CAD kernel, no compiled code: just NumPy.
+Read and write FBX, glTF, 3DS, USD, Alembic and OBJ, read Blender's .blend files and STEP and BREP CAD files, and write STL, in pure Python. No FBX SDK, no 3D app, no CAD kernel, no compiled code: just NumPy.
 
 What's new: see the [changelog](CHANGELOG.md).
 
@@ -159,9 +159,28 @@ Three controls are run first and must fail: a part scaled by 1% (volume), a mesh
 
 **What it reads.** AP203, AP214 and AP242 files: solids (with voids) and surface models; faceted solids; shapes a file holds as triangles (AP242's tessellated solids and shells); planes, cylinders, cones, spheres, tori, B-spline surfaces (rational too), surfaces of revolution and of extrusion (of parabolas and hyperbolas too: paraboloids and hyperboloids), offset surfaces; lines, circles, ellipses, hyperbolas, parabolas, B-spline curves and composite curves; millimetres, inches, meters or any other unit the file names; copies of a part placed by an assembly. When a file has solids, only the solids are read (the loose surfaces next to them are construction geometry).
 
-**What it doesn't, yet.** IGES and BREP files; names, colours and layers of assembly parts; a hyperbola or parabola turned about an axis that is not in its own plane, offset curves, polylines and solids given as recipes (CSG), each refused by name, never skipped; a face that is cut open along its surface's seam and still runs on past it (a hole on the seam of a torus, written the other way round: one development part, which gmsh's kernel reads back 39% off in volume) is refused as well.
+**What it doesn't, yet.** IGES files; names, colours and layers of assembly parts; a hyperbola or parabola turned about an axis that is not in its own plane, offset curves, polylines and solids given as recipes (CSG), each refused by name, never skipped; a face that is cut open along its surface's seam and still runs on past it (a hole on the seam of a torus, written the other way round: one development part, which gmsh's kernel reads back 39% off in volume) is refused as well.
 
 To run it on your own files: `python benchmarks/make_step_corpus.py CORPUS/generated` (needs gmsh), put STEP files in `CORPUS/nist/files`, then `python benchmarks/score_step2.py CORPUS` (needs gmsh, scipy and psutil). A kept-aside set is `python benchmarks/make_step_holdout.py HELDOUT --seed N`, then `python benchmarks/score_step2.py HELDOUT --out heldout.json`. The figures above are in `benchmarks/results/m5-step-round3.json` (the 49 parts), `m5-step-heldout.json` and `m5-step-heldout2.json` (the two sets as first scored) and `m5-step-heldout-dev.json` (the first set scored again, as a development set); `m5-step-round2.json` and `m5-step.json` hold the earlier rounds.
+
+## BREP
+
+OpenCASCADE's own file format (`.brep`, `.brp`: what FreeCAD, gmsh and other programs built on OpenCASCADE save a shape as) holds the same kind of exact solid as STEP, written as tables: placements, curves, surfaces, and then the shapes, each listing what it is made of. meshport reads the text kind from the format's published description alone and hands its faces to the same mesher STEP files go to, so a closed solid comes out closed here too.
+
+```
+meshport part.brep part.stl
+meshport part.brep part.stl --detail fine     # coarse, normal (the default) or fine
+```
+
+```python
+scene = meshport.load("part.brep", detail="fine")   # or brep.read(data, detail="fine") on the file's bytes
+```
+
+A BREP file names no unit: its lengths are taken as millimetres, as gmsh takes them.
+
+**What it reads.** Versions 1, 2 and 3 of the text format: solids, and where a file has none its shells and loose faces; planes, cylinders, cones, spheres, tori, Bezier and B-spline surfaces (rational too), surfaces of revolution and of extrusion, surfaces cut to a rectangle of their parameters and offset surfaces; lines, circles, ellipses, parabolas, hyperbolas, Bezier and B-spline curves, curves cut to length and offset curves; edges that have no curve in space, only a curve in the parameters of a surface (lines, circles, ellipses, parabolas, hyperbolas, Bezier and B-spline curves there); edges that are one point (the tip of a cone, the ends of a sphere); copies of a shape placed by locations, shifted, turned, scaled or mirrored, a location made of others included. The tables of triangles and of points along edges that a file may carry from an earlier meshing are read past: the triangles are made anew. In version 3 the description and OpenCASCADE itself disagree on one detail (whether the end points of a curve on a surface are written out after it): meshport reads such a file either way.
+
+**What it doesn't, yet.** Each of these is refused by name, never skipped: periodic B-spline curves and surfaces (the format's description gives no formula for them); the binary kind of BREP; a face without a surface (triangles only); an edge with neither kind of curve; shapes marked internal or external; a left-handed set of axes; an offset curve in a surface's parameters or swept into a surface; a mirrored placement inside a solid (one that places a whole solid is read).
 
 ## Where it came from
 
@@ -209,6 +228,7 @@ formats and the others got faster, by 1.8 to 5.5 times, in full app runs on this
 | Blender (`.blend`, 2.8 onward) | ✓ | – |
 | Wavefront OBJ | ✓ (with its .mtl files and textures) | ✓ (with .mtl and texture files) |
 | STEP (`.step`, `.stp`: AP203, AP214, AP242) | ✓ (solids and surface models, as triangle meshes) | – |
+| OpenCASCADE BREP (`.brep`, `.brp`: the text kind) | ✓ (solids and surface models, as triangle meshes) | – |
 | STL (binary) | – | ✓ (millimetres, Z up) |
 
 What comes across in both directions:
@@ -304,6 +324,7 @@ Conventions are glTF's: right-handed, +Y up, 1 unit = 1 meter. UVs have v = 0 at
 - **3DS against Blender.** Blender's 3DS add-on reads meshport's files with the same counts and positions, and meshport reads Blender's. On the sample files, positions, UVs and materials agree. Normals differ on some, because Blender weights faces by angle and adds sharp edges of its own; meshport follows Autodesk's rule.
 - **Real-world 3DS files, on their own.** Every file saved on its first frame comes out exactly as its stored geometry, hierarchy included; one saved part way through comes out, posed on that frame, as the geometry 3ds Max stored; and normals match a literal implementation of the smoothing-group rule. To rerun on your own files: `MESHPORT_3DS_CORPUS=path/to/folder pytest tests/test_corpus_3ds.py` (add `MESHPORT_UNITY` to compare with Autodesk's reader too).
 - **STEP against gmsh (OpenCASCADE).** See [STEP](#step) and `benchmarks/score_step2.py`: NIST's MBE PMI test cases and parts with a known volume, every check with a control that must fail. `tests/test_step.py` writes its own small STEP files (`tests/stepfile.py`) with volumes and areas known from their formulas, and a loop of cut-short and bit-flipped files that may only be refused.
+- **BREP against gmsh (OpenCASCADE).** See [BREP](#brep) and `benchmarks/score_step2.py --format brep`: the same parts, written as BREP by gmsh (`benchmarks/make_brep_corpus.py`). `tests/test_brep.py` writes its own small BREP files (`tests/brepfile.py`) with volumes known from their formulas, each check with a control that must fail, and a loop of cut-short and bit-flipped files that may only be refused. gmsh's kernel reads the hand-written boxes, cylinders, cone, sphere and torus back with the formula's volume.
 - **Against ufbx and Assimp.** See [Why meshport?](#why-meshport) and `benchmarks/compare_readers.py`.
 - **USD against Pixar's library.** `tests/test_usd_interop.py` (set `MESHPORT_PXR_PYTHON` to a Python with `usd-core`) has Pixar's library read meshport's files and run its validators, and builds the 17-file corpus above for meshport to read. With the copy of Pixar's library inside Blender, set `PXR_WORK_THREAD_LIMIT=1` too: its validators trip over their own threads otherwise. See [USD, Alembic and .blend](#usd-alembic-and-blend).
 - **USD, Alembic and .blend against Blender.** Run whenever Blender is installed: Blender reads meshport's USD and Alembic, meshport reads Blender's USD, Alembic and .blend, and both sides agree point for point. `tests/data/scene.blend` (rebuilt by `tests/data/make_blend_fixture.py`) covers every rotation mode, parenting with an inverse matrix, negative scale, a collection instance, a packed texture and two UV maps. `tests/data/modifiers.blend` (23 objects: every supported modifier and setting, a stack, a modifier that's off and one meshport skips) and `tests/data/curves.blend` (25 objects: every kind of curve, fill, text in a packed font and in Blender's own, and metaball families) are compared with Blender's GLB exports of them object by object. `tests/data/scene_283.blend` and `scene_35.blend` are the same scene saved by Blender 2.83 and 3.5, which store meshes the old way. `tests/test_blend_corpus.py` (with `MESHPORT_BLEND_CORPUS`) checks a folder of .blend files against Blender's exports of them, object by object; the three fixture scripts take `-- OUT_DIR NAME` to write their files with any Blender from 2.83 on.
@@ -335,8 +356,9 @@ Code layout:
 - `src/meshport/blendcurve.py`: curve, text and metaball objects, made into meshes.
 - `src/meshport/step21.py`: STEP files as text (the instances of ISO 10303-21).
 - `src/meshport/step.py`: the solids of a STEP file → `Scene`.
-- `src/meshport/stepgeom.py`: STEP's curves and surfaces, each as its formula both ways.
-- `src/meshport/stepmesh.py`: triangles from the faces of a solid.
+- `src/meshport/brep.py`: the solids of a BREP file → `Scene`.
+- `src/meshport/stepgeom.py`: the curves and surfaces of STEP and BREP files, each as its formula both ways.
+- `src/meshport/stepmesh.py`: triangles from the faces of a solid, for both.
 - `src/meshport/stl.py`: `Scene` → STL.
 - `src/meshport/geometry.py`: transforms and triangulation.
 

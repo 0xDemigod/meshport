@@ -1,4 +1,4 @@
-"""Triangles from the faces of a solid as STEP stores it (a boundary representation).
+"""Triangles from the faces of a solid as STEP and BREP files store it (a boundary representation).
 
 Every edge is cut into points once, and both faces that meet there use those same points, so the
 mesh has no gaps. A face is laid out flat in its surface's own parameters (u, v): its edge
@@ -420,8 +420,9 @@ def _unseamed(loops: list) -> list:
 class Mesher:
     """Collects the faces of one solid, then makes its triangles: face() for each, then finish()."""
 
-    def __init__(self, quality: Quality, budget: Budget, max_triangles: int):
+    def __init__(self, quality: Quality, budget: Budget, max_triangles: int, kind: str = "STEP"):
         self.q, self.budget, self.max_triangles = quality, budget, max_triangles
+        self.kind = kind  # what the file is called in a refusal
         self.count = 0   # points made so far; a point's number is the same in every face that uses it
         self.pole_tol = quality.shortest * 0.05
         self.reach = 0.0
@@ -457,20 +458,20 @@ class Mesher:
         closed = [lp for lp in made if lp.wind == (0, 0)]
         for lp, segs in zip(made, [segs for segs in loops if segs]):
             if lp.wind == (0, 0) and _overlaps(lp.uv, s.period, [g for g, _ in segs]):
-                raise MeshportError(f"A face of this STEP file is cut open along its {s.kind}'s seam and yet runs on past it, "
+                raise MeshportError(f"A face of this {self.kind} file is cut open along its {s.kind}'s seam and yet runs on past it, "
                                     "over itself: meshport can't lay that out")
         winding = [lp for lp in made if lp.wind != (0, 0)]
         if winding:
             axes = {0 if lp.wind[1] == 0 else 1 for lp in winding}
             if len(axes) != 1 or any(abs(lp.wind[0]) + abs(lp.wind[1]) != 1 for lp in winding):
-                raise MeshportError(f"A face of this STEP file winds around its {s.kind} in a way meshport can't lay out")
+                raise MeshportError(f"A face of this {self.kind} file winds around its {s.kind} in a way meshport can't lay out")
             outer = self._band(s, axes.pop(), winding, loose, flip)
         elif closed:
             outer = closed.pop(int(np.argmax([abs(_area(lp.uv)) for lp in closed])))
         elif s.full:
             outer = self._whole(s)
         else:
-            raise MeshportError(f"A face of this STEP file is a {s.kind} with no edges around it")
+            raise MeshportError(f"A face of this {self.kind} file is a {s.kind} with no edges around it")
         for hole in closed:  # onto the same turn of the surface as the outline
             if not any(s.period):
                 break
@@ -497,7 +498,7 @@ class Mesher:
                 return
         xy = np.concatenate([r[0] for r in kept])
         if len(xy) > MAX_OUTLINE:
-            raise MeshportError(f"A face of this STEP file has too many points around it ({len(xy):,})")
+            raise MeshportError(f"A face of this {self.kind} file has too many points around it ({len(xy):,})")
         nxy = (xy - xy.min(0)) / (float(np.ptp(xy, axis=0).max()) or 1.0)
         starts = np.cumsum([0] + [len(r[0]) for r in kept])
         ring = list(range(starts[1]))
@@ -559,7 +560,7 @@ class Mesher:
             if (areas[int(np.argmax(np.abs(areas)))] > 0) == same:
                 best = (room, chart, areas)
         if best is None:
-            raise MeshportError("A face of this STEP file covers its sphere in a way meshport can't lay out")
+            raise MeshportError(f"A face of this {self.kind} file covers its sphere in a way meshport can't lay out")
         _, chart, areas = best
         order = np.argsort(-np.abs(areas))
         self._outline(s, chart, flip, [(chart.points(rings[k][1]), rings[k][0], rings[k][1]) for k in order])
@@ -701,7 +702,7 @@ class Mesher:
                          np.concatenate([a.xyz, a.xyz[:1], sxyz, b.xyz[order], b.xyz[j:j + 1], sxyz[::-1]]))
         poles = [p for p in s.poles if p[0] == 1 - c]
         if len(loops) != 1 or not poles:
-            raise MeshportError(f"A face of this STEP file is a {s.kind} that is open at one end")
+            raise MeshportError(f"A face of this {self.kind} file is a {s.kind} that is open at one end")
         a = loops[0]
         sign = a.wind[c]
         pole, gid = None, None
@@ -768,7 +769,7 @@ class Mesher:
             emit(np.array([[u0, v1]]), g, corner)
             emit(ruv[::-1] - [u1 - u0, 0.0], rgid[::-1], rxyz[::-1])
         else:
-            raise MeshportError(f"A face of this STEP file is a {s.kind} with no edges around it")
+            raise MeshportError(f"A face of this {self.kind} file is a {s.kind} with no edges around it")
         return _Loop(np.concatenate(uvs), np.concatenate(gids), np.concatenate(xyzs))
 
     # ---- all faces together: better triangles, then enough of them
@@ -990,7 +991,7 @@ class Mesher:
             if not n_cut and not n_centre:
                 return
             if len(tri) + 3 * (n_cut + n_centre) > self.max_triangles:
-                raise MeshportError(f"This STEP file needs too many triangles (over {self.max_triangles:,}); "
+                raise MeshportError(f"This {self.kind} file needs too many triangles (over {self.max_triangles:,}); "
                                     "it may be damaged, or try a coarser detail")
             t1, k1, t2, k2, mid_xy, mid = (x[cut] for x in (t1, k1, t2, k2, mid_xy, mid))
             va, vb, vc, vd = tri[t1, k1], tri[t1, (k1 + 1) % 3], tri[t1, (k1 + 2) % 3], tri[t2, (k2 + 2) % 3]
@@ -1034,4 +1035,4 @@ class Mesher:
             active[where] = True
             self._flip(np.concatenate([t1, n1, t2, n2, centre, c1, c2]))
         kinds = sorted({self.surfaces[f].kind for f in np.flatnonzero(active)})
-        raise MeshportError(f"A face of this STEP file (a {kinds[0]}) couldn't be brought within the tolerance")
+        raise MeshportError(f"A face of this {self.kind} file (a {kinds[0]}) couldn't be brought within the tolerance")
