@@ -321,6 +321,11 @@ def main() -> int:
                 "more_memory": sorted(n for n, o, g in pairs if o["peak_mb"] and g["peak_mb"] and o["peak_mb"] > g["peak_mb"]),
                 "no_worse_on_distance_fails": sorted(n for n, o, g in pairs if o["distance_check"] == "fail"
                                                      and o.get("distance_worst", 9) <= g.get("distance_worst", 0)),
+                # where ours misses the volume mark: is it at least no worse than the other engine on that part?
+                "volume_fails_no_worse": sorted(n for n, o, g in pairs if o["volume_check"] == "fail"
+                                                and o.get("volume_off", 9) <= g.get("volume_off", 0)),
+                "volume_fails_worse": sorted(n for n, o, g in pairs if o["volume_check"] == "fail"
+                                             and o.get("volume_off", 9) > g.get("volume_off", 0)),
             }
         totals[detail] = t
     sizes = {"new_code_bytes": sum((SRC / "meshport" / f).stat().st_size for f in NEW_CODE if (SRC / "meshport" / f).exists())}
@@ -347,7 +352,9 @@ def main() -> int:
                   f"| exact {e['exact_check: pass']}/{e['exact_check: fail']} | median {e['seconds_median'] or 0:.2f}s")
         for other in ("gmsh", "gmsh2"):
             s = totals[detail][f"speed_{other}"]
-            print(f"       vs {other}: slower than twice {s['slower_than_twice']}; more memory {len(s['more_memory'])}")
+            print(f"       vs {other}: both opened {s['both_opened']}, median {s['ours_median'] or 0:.2f}s against {s['theirs_median'] or 0:.2f}s; "
+                  f"slower than twice {s['slower_than_twice']}; more memory {s['more_memory']}; over the volume mark and worse "
+                  f"than {other} {s['volume_fails_worse']}, over it but no worse {len(s['volume_fails_no_worse'])}")
     caught = control_rows is not None and all(c["caught"] for c in control_rows)
     print("controls:", [(c["control"], c["untouched"], c["spoiled"]) for c in control_rows or []])
     if not caught:
