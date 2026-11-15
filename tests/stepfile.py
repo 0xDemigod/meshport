@@ -60,6 +60,24 @@ class StepWriter:
         curve = self.add(f"COMPOSITE_CURVE({q},({','.join(segments)}),.F.)")
         return self.add(f"EDGE_CURVE({q},{a},{b},{curve},.T.)")
 
+    def edge(self, a, b, curve, how: str = "plain", t0: float = 0.0, t1: float = 1.0) -> str:
+        """An edge from a to b along a curve, which it follows from parameter t0 to t1: on the curve
+        itself, on a trimmed curve, or on a composite curve of two pieces (the second one written
+        back to front and marked as such)."""
+        q = "''"
+
+        def trimmed(u0, u1, flag=".T."):
+            return self.add(f"TRIMMED_CURVE({q},{curve},(PARAMETER_VALUE({num(u0)})),(PARAMETER_VALUE({num(u1)})),{flag},.PARAMETER.)")
+
+        if how == "trimmed":
+            curve = trimmed(t0, t1)
+        elif how == "composite":
+            middle = t0 + 0.4 * (t1 - t0)
+            pieces = [self.add(f"COMPOSITE_CURVE_SEGMENT(.CONTINUOUS.,.T.,{trimmed(t0, middle)})"),
+                      self.add(f"COMPOSITE_CURVE_SEGMENT(.CONTINUOUS.,.F.,{trimmed(t1, middle, '.F.')})")]
+            curve = self.add(f"COMPOSITE_CURVE({q},({','.join(pieces)}),.F.)")
+        return self.add(f"EDGE_CURVE({q},{a},{b},{curve},.T.)")
+
     def loop(self, edges) -> str:
         oriented = [self.add(f"ORIENTED_EDGE('',*,*,{e},{'.T.' if forward else '.F.'})") for e, forward in edges]
         return self.add(f"EDGE_LOOP('',({','.join(oriented)}))")
@@ -258,3 +276,48 @@ def faceted_box(w: StepWriter, a: float, b: float, c: float) -> str:
         bound = w.add(f"FACE_OUTER_BOUND('',{loop},.T.)")
         faces.append(w.add(f"FACE_SURFACE('',({bound}),{plane},.T.)"))
     return w.add(f"FACETED_BREP('',{w.add('CLOSED_SHELL(' + chr(39) * 2 + ',(' + ','.join(faces) + '))')})")
+
+
+def cut_cone(w: StepWriter, r: float, h: float, d: float, how: str = "plain") -> str:
+    """A cone standing on its base with everything beyond the plane x = d cut away: the cut meets
+    the cone in a hyperbola."""
+    s = math.sqrt(r * r - d * d)
+    a, b, tip = w.vertex((d, -s, 0)), w.vertex((d, s, 0)), w.vertex((0, 0, h))
+    arc = w.circle(b, a, w.placement(), r)  # the long way round, from b to a
+    chord = w.line(a, b, (d, -s, 0), (d, s, 0))
+    curve = w.add(f"HYPERBOLA('',{w.placement((d, 0, h), (1, 0, 0), (0, 0, -1))},{num(h * d / r)},{num(d)})")
+    reach = math.acosh(r / d)
+    brow = w.edge(a, b, curve, how, -reach, reach)
+    side = w.add(f"CONICAL_SURFACE('',{w.placement((0, 0, h), (0, 0, -1))},0.,{num(math.atan2(r, h))})")
+    wall = w.face(side, [[(arc, True), (brow, True)]], points=[tip])
+    floor = w.face(w.add(f"PLANE('',{w.placement((0, 0, 0), (0, 0, -1))})"), [[(chord, False), (arc, False)]])
+    cut = w.face(w.add(f"PLANE('',{w.placement((d, 0, 0), (1, 0, 0), (0, 1, 0))})"), [[(chord, True), (brow, False)]])
+    return w.solid([wall, floor, cut])
+
+
+def cut_cone_volume(r: float, h: float, d: float) -> float:
+    s = math.sqrt(r * r - d * d)
+    gone = h / r * (r ** 3 / 3 * math.acos(d / r) - 2 / 3 * d * r * s + d ** 3 / 3 * math.log((r + s) / d))
+    return math.pi * r * r * h / 3 - gone
+
+
+def parabola_prism(w: StepWriter, f: float, c: float, t: float, how: str = "plain") -> str:
+    """The piece between the parabola y^2 = 4 f x and the line x = c, t thick: its curved side is the
+    parabola swept straight up. Its volume is Archimedes': two thirds of the box around it."""
+    y = 2 * math.sqrt(f * c)
+    reach = math.sqrt(c / f)
+    a0, b0, a1, b1 = w.vertex((c, -y, 0)), w.vertex((c, y, 0)), w.vertex((c, -y, t)), w.vertex((c, y, t))
+    low = w.add(f"PARABOLA('',{w.placement()},{num(f)})")
+    high = w.add(f"PARABOLA('',{w.placement((0, 0, t))},{num(f)})")
+    par0, par1 = w.edge(a0, b0, low, how, -reach, reach), w.edge(a1, b1, high, how, -reach, reach)
+    line0, line1 = w.line(a0, b0, (c, -y, 0), (c, y, 0)), w.line(a1, b1, (c, -y, t), (c, y, t))
+    up_a, up_b = w.line(a0, a1, (c, -y, 0), (c, -y, t)), w.line(b0, b1, (c, y, 0), (c, y, t))
+    vector = w.add(f"VECTOR('',{w.direction((0, 0, 1))},1.)")
+    swept = w.add(f"SURFACE_OF_LINEAR_EXTRUSION('',{low},{vector})")
+    bottom = w.face(w.add(f"PLANE('',{w.placement((0, 0, 0), (0, 0, -1))})"), [[(par0, True), (line0, False)]])
+    top = w.face(w.add(f"PLANE('',{w.placement((0, 0, t))})"), [[(line1, True), (par1, False)]])
+    flat = w.face(w.add(f"PLANE('',{w.placement((c, 0, 0), (1, 0, 0), (0, 1, 0))})"),
+                  [[(line0, True), (up_b, True), (line1, False), (up_a, False)]])
+    curved = w.face(swept, [[(par1, True), (up_b, False), (par0, False), (up_a, True)]], same=False)
+    return w.solid([bottom, top, flat, curved])
+

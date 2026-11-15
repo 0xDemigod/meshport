@@ -10,7 +10,18 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from stepfile import StepWriter, box, bump, cone, cylinder, sphere, torus
+from stepfile import (
+    StepWriter,
+    box,
+    bump,
+    cone,
+    cut_cone,
+    cut_cone_volume,
+    cylinder,
+    parabola_prism,
+    sphere,
+    torus,
+)
 
 import meshport
 from meshport import MeshportError, step, step21
@@ -145,7 +156,7 @@ def test_a_solid_the_file_keeps_twice_is_read_once():
 
 @pytest.mark.parametrize("old, new, name", [
     (b"CYLINDRICAL_SURFACE('',", b"DEGENERATE_TOROIDAL_SURFACE('',", "DEGENERATE_TOROIDAL_SURFACE"),
-    (b"CIRCLE('',", b"HYPERBOLA('',", "HYPERBOLA"),
+    (b"CIRCLE('',", b"OFFSET_CURVE_3D('',", "OFFSET_CURVE_3D"),
     (b"MANIFOLD_SOLID_BREP(", b"CSG_SOLID(", "CSG_SOLID"),
     (b"EDGE_LOOP(", b"EDGE_BASED_LOOP(", "EDGE_BASED_LOOP"),
 ])
@@ -413,3 +424,29 @@ def test_coarse_is_not_too_coarse():
     tri = triangles(step.read(solid(cylinder, 5, 20), detail="coarse"))
     assert open_edges(tri) == 0 and len(tri) < 400
     assert volume(tri) == pytest.approx(math.pi * 25 * 20 * 1e-9, rel=2.5e-3)
+
+
+@pytest.mark.parametrize("how", ["plain", "trimmed", "composite"])
+@pytest.mark.parametrize("detail, close", [("coarse", 3e-3), ("normal", 1e-3), ("fine", 3e-4)])
+def test_a_cone_cut_by_a_plane_along_a_hyperbola(how, detail, close):
+    exact = cut_cone_volume(6, 10, 2.5) * 1e-9
+    scene = step.read(solid(cut_cone, 6, 10, 2.5, how), detail=detail)
+    tri = triangles(scene)
+    assert welded_open_edges(scene) == 0
+    assert volume(tri) == pytest.approx(exact, rel=close)
+    # the control: the same check against a cone cut a little further out must fail
+    assert volume(tri) != pytest.approx(cut_cone_volume(6, 10, 2.6) * 1e-9, rel=close)
+    assert np.ptp(tri.reshape(-1, 3), axis=0) == pytest.approx([0.0085, 0.010, 0.012], rel=1e-3)
+
+
+@pytest.mark.parametrize("how", ["plain", "trimmed", "composite"])
+@pytest.mark.parametrize("detail, close", [("coarse", 3e-3), ("normal", 1e-3), ("fine", 3e-4)])
+def test_a_parabola_swept_into_a_solid(how, detail, close):
+    exact = 2 / 3 * (8 * 4 * math.sqrt(1.5 * 8) * 5) * 1e-9  # two thirds of the box around it: 8 by 4 * sqrt(12) by 5
+    scene = step.read(solid(parabola_prism, 1.5, 8, 5, how), detail=detail)
+    tri = triangles(scene)
+    assert welded_open_edges(scene) == 0
+    assert volume(tri) == pytest.approx(exact, rel=close)
+    # the control: the same check against the volume of a parabola a little wider must fail
+    assert volume(tri) != pytest.approx(exact * 1.01, rel=close)
+

@@ -304,6 +304,71 @@ class BSplineCurve:
 
 # ---- surfaces
 
+class _Open:
+    """A curve that runs off both ways without end and never closes: only a piece of it, between two
+    points, is ever an edge."""
+    period = None
+    lo, hi = -1e9, 1e9
+
+    def __init__(self, placement):
+        self.o, self.x, self.y, self.z = placement
+
+    def sample(self, a, b, sense, same, q):
+        t0, t1 = self.invert(np.stack([a, b]))
+        if t0 == t1:
+            return np.stack([a, b])
+        ts = refine_params(self.evaluate, np.linspace(min(t0, t1), max(t0, t1), 5), q)
+        pts = self.evaluate(ts if t0 <= t1 else ts[::-1])
+        pts[0], pts[-1] = a, b
+        return pts
+
+    def box(self):
+        return np.zeros((0, 3))
+
+
+class Hyperbola(_Open):
+    """One branch of a hyperbola: origin + a cosh t x + b sinh t y."""
+    REACH = 30.0  # (beyond it cosh and sinh are past any part's size, and soon past any number)
+
+    def __init__(self, placement, a: float, b: float):
+        super().__init__(placement)
+        self.a, self.b = float(a), float(b)
+        if not (self.a > 0 and self.b > 0 and math.isfinite(self.a + self.b)):
+            raise ValueError("a hyperbola without size")
+
+    def evaluate(self, t):
+        return self.slope(t)[0]
+
+    def slope(self, t):
+        t = np.clip(np.asarray(t, np.float64), -self.REACH, self.REACH)
+        cosh, sinh = np.cosh(t)[:, None], np.sinh(t)[:, None]
+        return self.o + self.a * cosh * self.x + self.b * sinh * self.y, self.a * sinh * self.x + self.b * cosh * self.y
+
+    def invert(self, p):
+        return np.arcsinh((p - self.o) @ self.y / self.b)
+
+
+class Parabola(_Open):
+    """origin + f t^2 x + 2 f t y, f the distance from its tip to its focus."""
+
+    def __init__(self, placement, focal: float):
+        super().__init__(placement)
+        self.f = float(focal)
+        if not (self.f > 0 and math.isfinite(self.f)):
+            raise ValueError("a parabola without size")
+
+    def evaluate(self, t):
+        t = np.asarray(t, np.float64)[:, None]
+        return self.o + self.f * t * t * self.x + 2 * self.f * t * self.y
+
+    def slope(self, t):
+        t = np.asarray(t, np.float64)[:, None]
+        return self.evaluate(t[:, 0]), 2 * self.f * t * self.x + 2 * self.f * self.y
+
+    def invert(self, p):
+        return (p - self.o) @ self.y / (2 * self.f)
+
+
 class Composite:
     """Curves joined end to end. pieces: (the curve, where on it the piece starts, where it ends,
     whether the piece runs the way its curve does)."""
@@ -721,6 +786,10 @@ class Extrusion(Surface):
         self.z = unit(self.v)
         self.period = (curve.period, None)
         self.span = (curve.period or (curve.hi - curve.lo if curve.hi - curve.lo < 1e8 else 1.0), 1.0)
+        if isinstance(curve, _Open):
+            self.rise = float(self.v @ curve.z)  # how far one sweep lifts off the curve's plane
+            if abs(self.rise) <= 1e-9 * math.sqrt(self.len2):
+                raise ValueError("a curve swept along its own plane")
 
     def evaluate(self, uv):
         return self.curve.evaluate(uv[:, 0]) + uv[:, 1:] * self.v
@@ -739,6 +808,8 @@ class Extrusion(Surface):
             lo, hi = self._shadow(c.evaluate(np.array([0.0, 1.0])))
             along = hi - lo
             u = (self._shadow(p) - lo) @ along / float(along @ along)
+        elif isinstance(c, _Open):  # back along the sweep into the curve's own plane, where the curve knows its points
+            u = c.invert(p - ((p - c.o) @ c.z / self.rise)[:, None] * self.v)
         else:
             u = nearest_param(lambda t: self._shadow(c.evaluate(t)), c.lo, c.hi, self._shadow(p))
         v = (p - c.evaluate(u)) @ self.v / self.len2
