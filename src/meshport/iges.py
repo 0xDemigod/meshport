@@ -941,6 +941,11 @@ class _Reader:
         if not (weights > 0).all():
             raise ValueError("a B-spline surface with a weight that is not above zero")
         geom = BSplineSurface(pu, pv, points.copy(), ku, kv, None if (weights == weights[0, 0]).all() else weights.copy())
+        if _straight(points, weights) and not _straight(points.transpose(1, 0, 2), weights.T):
+            # Straight along its second parameter (a cylinder, a cone, a surface swept along a line, written
+            # as a B-spline surface): the mesher lays such a face out as it does those, triangles from side
+            # to side along the straight lines, which lie in the surface, instead of as many across them.
+            geom.kind = "surface of linear extrusion"
         u0, u1, v0, v1 = (float(x) for x in v[at:at + 4])
         u0, u1, v0, v1 = max(u0, geom.lo[0]), min(u1, geom.hi[0]), max(v0, geom.lo[1]), min(v1, geom.hi[1])
         if not (u0 < u1 and v0 < v1):
@@ -2266,6 +2271,32 @@ class _Reader:
 
 def _gap(a: np.ndarray, b: np.ndarray) -> float:
     return float(np.linalg.norm(a - b))
+
+
+def _straight(points: np.ndarray, weights: np.ndarray) -> bool:
+    """Whether a rational B-spline surface (control points[i][j], i along its first parameter, j along
+    its second, and their weights) is straight along its second parameter: every line of control points
+    along it lies on a straight line, each point the same share of the way along its line as the points
+    of the same number on the others, and the weights in the same proportion along every line. The
+    curve of the surface along the second parameter is then a mean of points on one line through two of
+    its points, so it is that line."""
+    if points.shape[1] < 2:
+        return False
+    size = float(np.ptp(points.reshape(-1, 3), axis=0).max())
+    if not size > 0:
+        return False
+    first = points[:, :1]
+    run = points[:, -1] - points[:, 0]
+    length2 = np.einsum("ij,ij->i", run, run)
+    if not (length2 > (1e-9 * size) ** 2).all():
+        return False
+    share = np.einsum("ijk,ik->ij", points - first, run) / length2[:, None]  # how far along its line each point is
+    if float(np.abs(points - first - share[:, :, None] * run[:, None]).max()) > 1e-9 * size:
+        return False
+    if float(np.abs(share - share[:1]).max()) > 1e-9:
+        return False
+    ratio = weights / weights[:, :1]
+    return float(np.abs(ratio - ratio[:1]).max()) <= 1e-9 * float(ratio.max())
 
 
 def _logical(field) -> bool:

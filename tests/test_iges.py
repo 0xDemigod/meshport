@@ -45,6 +45,7 @@ from igesfile import (
     spline_cone,
     spline_cone_cap,
     spline_cone_slanted,
+    spline_cylinder,
     spline_torus,
     subfigure,
     turned,
@@ -1140,6 +1141,27 @@ def test_flaps_are_found_as_before():
     assert not all(np.array_equal(x, y) for x, y in zip(got, other))
 
 
+@pytest.mark.parametrize("detail", ["coarse", "normal", "fine"])
+def test_a_spline_surface_straight_one_way_is_cut_along_its_straight_lines(detail):
+    """A cylinder written as a B-spline surface is straight along its second parameter, as a cylinder is
+    along its axis: it is laid out as a cylinder is, triangles from rim to rim along the straight lines,
+    about as many as the same cylinder written as a surface of revolution takes (its rims, B-spline
+    curves, are cut into a few more points than arcs are), not tens of times more; and it is as close to
+    its formula as that one."""
+    plain = meshes(iges.read(made(cylinder), detail=detail))[0]
+    as_spline = meshes(iges.read(made(spline_cylinder), detail=detail))[0]
+    assert solid(as_spline, math.pi * 25 * 20, 2e-3) and solid(plain, math.pi * 25 * 20, 2e-3)
+    assert len(as_spline) <= 2 * len(plain)
+    # control: a side that bulges (a middle control point off the line) is not straight, and is cut finer
+    barrel = meshes(iges.read(made(spline_cylinder, profile=[(5.0, 0.0), (5.5, 10.0), (5.0, 20.0)]), detail=detail))[0]
+    assert open_edges(barrel) == 0 and len(barrel) > 10 * len(plain)
+    net, weights = turned([(5.0, 0.0), (5.0, 7.0), (5.0, 20.0)])
+    assert iges._straight(net, weights) and not iges._straight(net.transpose(1, 0, 2), weights.T)
+    net[3, 1, 0] += 0.5   # (one control point off its line: not straight)
+    assert not iges._straight(net, weights)
+    net[3, 1, 0] -= 0.5
+    weights[3, 1] *= 1.5   # (the weights along one line out of proportion with the others': not straight)
+    assert not iges._straight(net, weights)
 
 
 # ---- solids with topology, bounded surfaces, subfigures, names

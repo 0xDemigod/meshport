@@ -509,6 +509,21 @@ def _cone_side(w: IgesWriter, radius: float, height: float) -> Spline:
     return Spline(w, 2, 1, *turned([(radius, 0.0), (radius / 2, height / 2), (0.0, height)]), AROUND, [0.0, 0.0, 1.0, 2.0, 2.0])
 
 
+def spline_cylinder(w: IgesWriter, radius: float = 5.0, height: float = 20.0, profile=None, skip=(), **how) -> list:
+    """A cylinder whose side is one rational B-spline surface (a line turned once round: degree 2 around,
+    1 along the line) and one face, round the lower rim, up the line where the surface's parameters
+    begin and end, back round the upper rim and down; two discs. Volume pi r^2 h. profile: other
+    control points along the side (distance from the axis, height), with knots to suit."""
+    if profile is None:
+        side = Spline(w, 2, 1, *turned([(radius, 0.0), (radius, height)]), AROUND, [0.0, 0.0, 1.0, 1.0])
+    else:
+        side = Spline(w, 2, len(profile) - 1, *turned(profile), AROUND, [0.0] * len(profile) + [1.0] * len(profile))
+    faces = [side.face([(0, 0), (4, 0), (4, 1), (0, 1)], **how),
+             side.flat_face((0.0, 0.0, 1.0), [(0, 0), (1, 0), (2, 0), (3, 0), (4, 0)]),
+             side.flat_face((0.0, 0.0, 1.0), [(0, 1), (1, 1), (2, 1), (3, 1), (4, 1)])]
+    return _without(w, faces, skip)
+
+
 def spline_cone(w: IgesWriter, radius: float = 6.0, height: float = 10.0, cuts=(1, 2), skip=(), **how) -> list:
     """A cone with its tip, its side one rational B-spline surface and one face: up the line where
     the surface's parameters begin and end to the tip, back down it, and round the rim, which is
