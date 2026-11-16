@@ -3,6 +3,7 @@ and surfaces, trimmed surfaces, the closing of loose faces into solids, colours,
 and damaged files. The files are written by hand in igesfile.py, each with a volume known from its
 formula; every check has a control that must fail."""
 
+import itertools
 import math
 import os
 import subprocess
@@ -46,12 +47,14 @@ from igesfile import (
     spline_cone_slanted,
     spline_torus,
     subfigure,
+    turned,
 )
 from igesfile import solid as solid_of
 from test_step import area, open_edges, triangles, volume
 
 import meshport
 from meshport import MeshportError, iges
+from meshport.stepgeom import BSplineCurve, BSplineSurface, nearest_param
 
 TESTS = Path(__file__).parent
 
@@ -914,6 +917,229 @@ def test_two_triangles_back_to_back_enclose_nothing_and_are_dropped():
     assert len(pos) == 4 and len(own) == 4 and sorted(map(tuple, tri.tolist())) == sorted(map(tuple, solid_))
     pos, tri, own = iges._without_flaps(positions, np.array([*solid_, [1, 2, 4], [2, 4, 1]]), owners)   # control: the same triangle twice is kept
     assert len(pos) == 5 and len(tri) == 6
+
+
+# ---- the same meshes with less work and less memory: each faster way against the way it replaces
+
+@pytest.mark.parametrize("degree, count", [(1, 4), (2, 9), (3, 12), (8, 40)])
+def test_the_reader_works_out_its_splines_as_stepgeom_does_to_the_last_bit(degree, count):
+    """The reader evaluates the B-spline curves and surfaces of a file without the slopes stepgeom also
+    works out, a column at a time: the same steps on the same numbers, so the same points to the last
+    bit, between the knots, on them (one of them twice) and past both ends."""
+    rng = np.random.default_rng(degree)
+    knots = np.concatenate([np.zeros(degree + 1), np.sort(rng.random(count - degree - 1)), np.ones(degree + 1)])
+    knots[degree + 2] = knots[degree + 1]
+    curve = BSplineCurve(degree, rng.random((count, 3)) * 50, knots, 0.5 + rng.random(count))
+    t = np.concatenate([rng.random(500) * 1.2 - 0.1, knots, [0.0, 1.0]])
+    assert iges._spline_at(curve, t).tobytes() == curve.evaluate(t, wrap=False).tobytes()
+    kv = np.array([0.0, 0.0, 0.0, 0.4, 0.7, 1.0, 1.0, 1.0])
+    surface = BSplineSurface(degree, 2, rng.random((count, 5, 3)) * 50, knots, kv, 0.5 + rng.random((count, 5)))
+    uv = np.concatenate([np.stack([rng.random(500) * 1.2 - 0.1, rng.random(500) * 1.2 - 0.1], axis=1), np.stack([knots, knots], axis=1)])
+    assert iges._surface_at(surface, uv).tobytes() == surface.evaluate(uv).tobytes()
+    # control: a curve with one weight a part in a million million off is another curve, and the comparison sees it
+    off = BSplineCurve(degree, curve.points, knots, curve.cw[:, 3] * np.where(np.arange(count) == count // 2, 1 + 1e-12, 1.0))
+    assert iges._spline_at(off, t).tobytes() != curve.evaluate(t, wrap=False).tobytes()
+
+
+def dropped_one_by_one(at, flat, points, reach, close, count=65):
+    """How the reader found the parameters of the points of one edge before it looked for all the edges
+    of a face together (as at 058ce50): each piece of the curve, each half of it, by nearest_param."""
+    n = len(points)
+    best, along, uv = np.full(n, np.inf), np.zeros(n), np.zeros((n, 2))
+    for k, c in enumerate(flat):
+        def lifted(t, c=c):
+            return at(c.f(t)[:, :2])
+
+        middle = (c.lo + c.hi) / 2
+        for lo, hi in ((c.lo, middle), (middle, c.hi)):
+            t = nearest_param(lifted, lo, hi, points, np.linspace(lo, hi, 17 if c.kind == "line" else count))
+            off = np.linalg.norm(lifted(t) - points, axis=1)
+            nearer = off < best
+            best[nearer], along[nearer], uv[nearer] = off[nearer], k + (t[nearer] - c.lo) / (c.hi - c.lo), c.f(t[nearer])[:, :2]
+    if not (best <= reach).all():
+        return None
+    if n > 2:
+        ends = np.stack([flat[0].f(np.array([flat[0].lo]))[0, :2], flat[-1].f(np.array([flat[-1].hi]))[0, :2]])
+        start, end = at(ends)
+        for i, j in ((0, 1), (n - 1, n - 2)):
+            if np.linalg.norm(points[i] - start) <= close and np.linalg.norm(points[i] - end) <= close:
+                uv[i] = ends[0] if along[j] < len(flat) / 2 else ends[1]
+    return uv
+
+
+def test_the_points_of_a_face_are_looked_for_together_and_come_to_the_same_places():
+    """The points of every edge of a face are dropped on their curves in the surface's parameters all
+    at once: each by the same steps as when it was looked for by itself, so each comes to the same
+    place, to the last bit. A torus as a B-spline surface; curves in its parameters of degree 8 with
+    many pieces (as gmsh writes them), straight lines, a line once round that ends where it starts, a
+    curve of two pieces; and a point too far from its curve."""
+    rng = np.random.default_rng(7)
+    ring = [(13.0, 0.0), (13.0, 3.0), (10.0, 3.0), (7.0, 3.0), (7.0, 0.0), (7.0, -3.0), (10.0, -3.0), (13.0, -3.0), (13.0, 0.0)]
+    net, weights = turned(ring, [1.0, math.sqrt(0.5)] * 4 + [1.0])
+    around = np.array([0.0, 0.0, 0.0, 1.0, 1.0, 2.0, 2.0, 3.0, 3.0, 4.0, 4.0, 4.0])
+    torus = BSplineSurface(2, 2, net, around, around, weights)
+
+    def spline(degree, points, old):
+        knots = np.concatenate([np.zeros(degree + 1), np.linspace(0, 1, len(points) - degree + 1)[1:-1], np.ones(degree + 1)])
+        s = BSplineCurve(degree, points, knots)
+        f = (lambda t: s.evaluate(t, wrap=False)) if old else (lambda t: iges._spline_at(s, t))
+        return iges._Curve(f, 0.0, 1.0, marks=np.linspace(0, 1, 9), spline=s)
+
+    def line(a, b):
+        a, b = np.array([*a, 0.0]), np.array([*b, 0.0])
+        return iges._Curve(lambda t: a + t[:, None] * (b - a), 0.0, 1.0, "line", (a, b))
+
+    path = np.stack([np.linspace(0.3, 3.6, 60), 1.0 + 0.6 * np.sin(np.linspace(0, 6, 60)), np.zeros(60)], axis=1)
+    shapes = [lambda old: [spline(8, path, old)], lambda old: [line((0.5, 2.5), (3.5, 3.2))], lambda old: [line((0.0, 3.5), (4.0, 3.5))],
+              lambda old: [line((1.0, 0.2), (2.0, 0.6)), spline(3, path[::-6][:8], old)]]
+    jobs_new, jobs_old = [], []
+    for k, shape in enumerate(shapes):
+        flat_old, flat_new = shape(True), shape(False)
+        along = [(c, np.sort(rng.random(40))) for c in flat_old]
+        points = np.concatenate([torus.evaluate(c.f(t)[:, :2]) for c, t in along]) + rng.normal(0.0, 1e-4, (40 * len(flat_old), 3))
+        if k == 2:   # (a line once round: its first and last point at the place where it starts and ends)
+            points = np.concatenate([torus.evaluate(np.array([[0.0, 3.5]])), points, torus.evaluate(np.array([[4.0, 3.5]]))])
+        jobs_old.append((flat_old, points))
+        jobs_new.append((flat_new, points))
+    far = jobs_new[1][1].copy()
+    far[5] += 9.0
+    jobs_old.append((jobs_old[1][0], far))
+    jobs_new.append((jobs_new[1][0], far))
+    reach, close = 1.0, 1e-3
+    got = iges._dropped(lambda uv: iges._surface_at(torus, uv), jobs_new, reach, close)
+    was = [dropped_one_by_one(torus.evaluate, flat, points, reach, close) for flat, points in jobs_old]
+    assert got[-1] is None and was[-1] is None
+    assert all(a.tobytes() == b.tobytes() for a, b in zip(got[:-1], was[:-1]))
+    assert (got[2][0] == [0.0, 3.5]).all() and (got[2][-1] == [4.0, 3.5]).all()
+    coarser = [dropped_one_by_one(torus.evaluate, flat, points, reach, close, count=33) for flat, points in jobs_old[:1]]
+    assert coarser[0].tobytes() != got[0].tobytes()   # control: a search by other steps comes to other places, and is seen to
+
+
+def facing_at_058ce50(positions, tri, owners):
+    """iges._facing as it was at 058ce50 (every side's sort key kept to the end, the corners of every
+    triangle as one table for the closed check): what the leaner one is held to."""
+    n = int(tri.max()) + 1
+    a, b = tri.ravel(), tri[:, [1, 2, 0]].ravel()
+    key = np.minimum(a, b).astype(np.int64) * n + np.maximum(a, b)
+    order = np.argsort(key, kind="stable")
+    ks = key[order]
+    start = np.flatnonzero(np.concatenate([[True], ks[1:] != ks[:-1]]))
+    count = np.diff(np.concatenate([start, [len(ks)]]))
+    two = start[count == 2]
+    h1, h2 = order[two], order[two + 1]
+    f1, f2 = owners[h1 // 3], owners[h2 // 3]
+    against = (a[h1] < b[h1]) == (a[h2] < b[h2])
+    differ = f1 != f2
+    links = np.unique(np.stack([f1[differ], f2[differ], against[differ]], axis=1), axis=0)
+    next_to: dict = {}
+    for p, q, turn in links.tolist():
+        next_to.setdefault(p, []).append((q, turn))
+        next_to.setdefault(q, []).append((p, turn))
+    turned_: dict = {}
+    for first in np.unique(owners).tolist():
+        if first in turned_:
+            continue
+        turned_[first] = False
+        todo = [first]
+        while todo:
+            p = todo.pop()
+            for q, turn in next_to.get(p, ()):
+                if q not in turned_:
+                    turned_[q] = turned_[p] != bool(turn)
+                    todo.append(q)
+    flip = np.zeros(int(owners.max()) + 1, bool)
+    for face, state in turned_.items():
+        flip[face] = state
+    tri = tri.copy()
+    rows = flip[owners]
+    tri[rows] = tri[rows][:, ::-1]
+    if (count == 2).all():
+        p = positions[tri] - positions.mean(0)
+        if float(np.einsum("ij,ij->i", p[:, 0], np.cross(p[:, 1], p[:, 2])).sum()) < 0:
+            tri = tri[:, ::-1]
+    return tri
+
+
+def globe(rows: int, cols: int):
+    """A closed mesh of a ball: rows x cols quads (and fans at the poles), in 12 faces, half of them
+    turned over, the whole inside out."""
+    lat = np.linspace(-np.pi / 2, np.pi / 2, rows + 1)[1:-1]
+    lon = np.linspace(0, 2 * np.pi, cols, endpoint=False)
+    pts = np.concatenate([[[0.0, 0.0, -1.0]], np.stack([np.cos(lat)[:, None] * np.cos(lon), np.cos(lat)[:, None] * np.sin(lon),
+                                                       np.repeat(np.sin(lat)[:, None], cols, 1)], axis=-1).reshape(-1, 3), [[0.0, 0.0, 1.0]]])
+    def ring(r, c):
+        return 1 + r * cols + c % cols
+
+    tri = [[0, ring(0, c + 1), ring(0, c)] for c in range(cols)]
+    for r in range(rows - 2):
+        for c in range(cols):
+            tri += [[ring(r, c), ring(r, c + 1), ring(r + 1, c + 1)], [ring(r, c), ring(r + 1, c + 1), ring(r + 1, c)]]
+    tri += [[len(pts) - 1, ring(rows - 2, c), ring(rows - 2, c + 1)] for c in range(cols)]
+    tri = np.array(tri, np.int32)
+    owners = (np.arange(len(tri)) * 12 // len(tri)).astype(np.int32)
+    turned_over = owners % 2 == 1
+    tri[turned_over] = tri[turned_over][:, ::-1]
+    return pts, tri[:, ::-1].copy(), owners
+
+
+def test_faces_are_turned_as_before_with_a_fraction_of_the_memory():
+    """Turning a mesh's faces to agree and to face out of the solid gives the same triangles as it did
+    at 058ce50, while what it holds at once stays below 100 bytes a triangle (it was over 250:
+    on a file of 280,000 triangles the reader's peak was 140 MB, the STEP reader's on the same part 76)."""
+    import tracemalloc
+    positions, tri, owners = globe(300, 400)
+    assert open_edges(positions[tri]) == 0
+    peaks = {}
+    for name, how in (("now", iges._facing), ("before", facing_at_058ce50)):
+        tracemalloc.start()
+        before = tracemalloc.get_traced_memory()[0]
+        got = how(positions, tri, owners)
+        peaks[name] = (tracemalloc.get_traced_memory()[1] - before) / len(tri)
+        tracemalloc.stop()
+        peaks[name + " tri"] = got
+    assert peaks["now tri"].tobytes() == peaks["before tri"].tobytes()
+    assert volume(positions[peaks["now tri"]]) > 0 and peaks["now"] < 100
+    assert peaks["before"] > 250   # control: the way it was is over the mark, so the mark can be missed
+    open_ = tri[np.any(tri == 0, axis=1) == 0]   # (and on an open mesh, the pole fan left out: faces agree, nothing more)
+    assert iges._facing(positions, open_, owners[np.any(tri == 0, axis=1) == 0]).tobytes() == \
+        facing_at_058ce50(positions, open_, owners[np.any(tri == 0, axis=1) == 0]).tobytes()
+
+
+def flaps_at_058ce50(positions, tri, owners, last_first=False):
+    """iges._without_flaps as it was at 058ce50 (the three corners sorted one after the other); last_first:
+    triangles with the same corners taken in the other order (a control)."""
+    low = tri.argmin(1)
+    turned_ = np.stack([tri[np.arange(len(tri)), (low + k) % 3] for k in range(3)], axis=1)
+    key = np.stack([turned_[:, 0], np.minimum(turned_[:, 1], turned_[:, 2]), np.maximum(turned_[:, 1], turned_[:, 2])], axis=1)
+    order = np.lexsort(np.vstack([-np.arange(len(tri)), key.T[::-1]]) if last_first else key.T[::-1])
+    alike = np.flatnonzero((key[order][1:] == key[order][:-1]).all(1))
+    drop = np.zeros(len(tri), bool)
+    for h in alike.tolist():
+        a, b = order[h], order[h + 1]
+        if not drop[a] and not drop[b] and turned_[a, 1] != turned_[b, 1]:
+            drop[a] = drop[b] = True
+    tri, owners = tri[~drop], owners[~drop]
+    used = np.zeros(len(positions), bool)
+    used[tri] = True
+    return positions[used], (np.cumsum(used) - 1).astype(tri.dtype)[tri], owners
+
+
+def test_flaps_are_found_as_before():
+    """Pairs of triangles back to back are found by one number for their three corners, sorted as the
+    three one after the other were: the same pairs go as before."""
+    rng = np.random.default_rng(3)
+    tri = np.array([t for t in itertools.combinations(range(25), 3)])   # 2,300 triangles, no two with the same corners
+    tri = rng.permuted(tri, axis=1)
+    pick = rng.choice(len(tri), 300, replace=False)
+    tri = np.concatenate([tri, tri[pick][:, ::-1], tri[pick[:50]]])   # turned copies (flaps) and plain copies (kept)
+    positions, owners = rng.random((25, 3)), rng.integers(0, 5, len(tri))
+    got, was = iges._without_flaps(positions, tri, owners), flaps_at_058ce50(positions, tri, owners)
+    assert all(np.array_equal(x, y) for x, y in zip(got, was))
+    assert len(got[1]) == len(tri) - 2 * 300   # (each turned copy went with the triangle it is back to back with)
+    other = flaps_at_058ce50(positions, tri, owners, last_first=True)   # control: another pairing of the same triangles is seen
+    assert not all(np.array_equal(x, y) for x, y in zip(got, other))
+
+
 
 
 # ---- solids with topology, bounded surfaces, subfigures, names

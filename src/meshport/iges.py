@@ -358,13 +358,26 @@ class _Curve:
     kind: "line" (info: its two ends), "arc" (info: centre, the two directions its angle runs from
     and towards, radius), "points" (straight pieces between the parameters in marks) or "curve"
     (anything else; marks: parameters between which it is smooth)."""
-    __slots__ = ("f", "hi", "info", "kind", "lo", "marks", "period", "spline")
+    __slots__ = ("f", "hi", "info", "kind", "lo", "marks", "period", "seen", "spline")
 
     def __init__(self, f, lo: float, hi: float, kind: str = "curve", info=None, marks=None, spline=None):
         if not (math.isfinite(lo) and math.isfinite(hi) and lo < hi):
             raise ValueError(f"a curve that runs from {lo} to {hi}")
         self.f, self.lo, self.hi, self.kind, self.info, self.marks, self.spline = f, float(lo), float(hi), kind, info, marks, spline
         self.period = None
+        self.seen: dict = {}  # points looked at more than once (they don't change): how many evenly from lo to hi -> points
+
+    def _kept(self, key, t: np.ndarray) -> np.ndarray:
+        got = self.seen.get(key)
+        if got is None:
+            got = self.seen[key] = self.f(t)
+            got.flags.writeable = False
+        return got
+
+    def looked(self, count: int) -> np.ndarray:
+        """count points evenly from the curve's start to its end, worked out once."""
+        got = self.seen.get(count)
+        return got if got is not None else self._kept(count, self.lo + (self.hi - self.lo) * np.linspace(0.0, 1.0, count))
 
     def evaluate(self, t):
         t = np.asarray(t, np.float64)
@@ -381,10 +394,12 @@ class _Curve:
         return self.evaluate(t), (self.f(b) - self.f(a)) / (b - a)[:, None]
 
     def box(self):
-        return self.f(np.linspace(self.lo, self.hi, 33))
+        got = self.seen.get("box")
+        return got if got is not None else self._kept("box", np.linspace(self.lo, self.hi, 33))
 
     def ends(self):
-        return self.f(np.array([self.lo, self.hi]))
+        got = self.seen.get("ends")
+        return got if got is not None else self._kept("ends", np.array([self.lo, self.hi]))
 
     def closes(self) -> None:
         """Marks the curve as one that comes round to its start, when it does: a surface made by
@@ -409,7 +424,7 @@ class _Curve:
         if self.spline is not None:
             s = self.spline
             spline = BSplineCurve(s.p, s.points @ r.T + t, s.knots, s.cw[:, 3])
-            return _Curve(lambda u: spline.evaluate(u, wrap=False), self.lo, self.hi, kind, info, self.marks, spline)
+            return _Curve(lambda u: _spline_at(spline, u), self.lo, self.hi, kind, info, self.marks, spline)
         return _Curve(lambda u: f(u) @ r.T + t, self.lo, self.hi, kind, info, self.marks)
 
     def backwards(self) -> _Curve:
@@ -539,7 +554,7 @@ class _Edge:
 
     def __init__(self, curve: _Curve, face: int):
         self.curve, self.face = curve, face
-        self.looks = curve.f(curve.lo + (curve.hi - curve.lo) * _FRACTIONS)
+        self.looks = curve.looked(len(_FRACTIONS))
         if not np.isfinite(self.looks).all():
             raise ValueError("a curve without a shape")
         self.a, self.b = self.looks[0], self.looks[-1]
@@ -866,7 +881,7 @@ class _Reader:
         lo, hi = max(float(v[at]), spline.lo), min(float(v[at + 1]), spline.hi)
         if not lo < hi:
             lo, hi = spline.lo, spline.hi
-        return _Curve(lambda t: spline.evaluate(t, wrap=False), lo, hi, marks=_marks(knots, degree, lo, hi), spline=spline)
+        return _Curve(lambda t: _spline_at(spline, t), lo, hi, marks=_marks(knots, degree, lo, hi), spline=spline)
 
     # ---- surfaces
 
@@ -930,7 +945,7 @@ class _Reader:
         u0, u1, v0, v1 = max(u0, geom.lo[0]), min(u1, geom.hi[0]), max(v0, geom.lo[1]), min(v1, geom.hi[1])
         if not (u0 < u1 and v0 < v1):
             u0, v0, u1, v1 = (*geom.lo, *geom.hi)
-        return _Surface(geom, geom.evaluate, (u0, u1, v0, v1), own=True)
+        return _Surface(geom, lambda uv: _surface_at(geom, uv), (u0, u1, v0, v1), own=True)
 
     # the surfaces of solids with topology: a place (a point, 116), an axis and a direction to
     # measure angles from (directions, 123), and radii
@@ -1067,7 +1082,7 @@ class _Reader:
         ku = np.concatenate([[tu[0]], np.repeat(tu, 3), [tu[-1]]])
         kv = np.concatenate([[tv[0]], np.repeat(tv, 3), [tv[-1]]])
         geom = BSplineSurface(3, 3, self._placed(placement, net.reshape(-1, 3)).reshape(net.shape), ku, kv)
-        return _Surface(geom, geom.evaluate, (float(tu[0]), float(tu[-1]), float(tv[0]), float(tv[-1])), own=True)
+        return _Surface(geom, lambda uv: _surface_at(geom, uv), (float(tu[0]), float(tu[-1]), float(tv[0]), float(tv[-1])), own=True)
 
     def _swept(self, pointer: int, placement) -> _Curve:
         pieces = len(self._pieces(pointer))
@@ -1279,8 +1294,7 @@ class _Reader:
 
     @staticmethod
     def _looks(groups: list, count: int = 5) -> np.ndarray:
-        at = np.linspace(0.0, 1.0, count)
-        return np.concatenate([c.f(c.lo + (c.hi - c.lo) * at) for group in groups for c in group])
+        return np.concatenate([c.looked(count) for group in groups for c in group])
 
     def _agree(self, one: list, other: list) -> bool:
         """Whether two forms of one boundary are in the same place: every point looked at on one within
@@ -1292,9 +1306,11 @@ class _Reader:
         step = np.diff(b, axis=0)
         len2 = np.maximum(np.einsum("ij,ij->i", step, step), 1e-300)
         reach = AGREE * float(np.linalg.norm(np.ptp(np.concatenate([a, b]), axis=0))) + 0.06 * float(np.sqrt(len2.max()))
-        for p in a:
-            along = np.clip(np.einsum("ij,ij->i", p - b[:-1], step) / len2, 0.0, 1.0)
-            if float(np.linalg.norm(b[:-1] + along[:, None] * step - p, axis=1).min()) > reach:
+        rows = max(1, 200_000 // len(step))  # (points at a time: a table of rows by the lines' count)
+        for k in range(0, len(a), rows):
+            p = a[k:k + rows, None, :]
+            along = np.clip(np.einsum("pij,ij->pi", p - b[None, :-1], step) / len2, 0.0, 1.0)
+            if float(np.linalg.norm(b[None, :-1] + along[:, :, None] * step - p, axis=2).min(axis=1).max()) > reach:
                 return False
         return True
 
@@ -1651,10 +1667,14 @@ class _Reader:
         def wide(ring):  # how many times round the surface the ring is wide, at most
             return max((float(np.ptp(ring[0][:, c])) / p for c, p in enumerate(g.period) if p), default=0.0)
 
-        for seg, known in zip(segs, flats):
+        if any(flat is None for known in flats for flat in known):
+            return None
+        dropped = iter(_dropped(at, [(flat, pts) for seg, known in zip(segs, flats) for (_, pts), flat in zip(seg, known)], reach,
+                                AGREE * size))
+        for seg in segs:
             laid = []
-            for (_, pts), flat in zip(seg, known):
-                uv = None if flat is None else _dropped(at, flat, pts, reach, AGREE * size)
+            for _, pts in seg:
+                uv = next(dropped)
                 if uv is None:
                     return None
                 # The file's curve says which of the places in the parameters a point is at; where exactly,
@@ -2274,8 +2294,14 @@ def _without_flaps(positions: np.ndarray, tri: np.ndarray, owners: np.ndarray) -
     low = tri.argmin(1)
     turned = np.stack([tri[np.arange(len(tri)), (low + k) % 3] for k in range(3)], axis=1)  # each from its lowest corner on
     key = np.stack([turned[:, 0], np.minimum(turned[:, 1], turned[:, 2]), np.maximum(turned[:, 1], turned[:, 2])], axis=1)
-    order = np.lexsort(key.T[::-1])
-    alike = np.flatnonzero((key[order][1:] == key[order][:-1]).all(1))
+    n = int(tri.max()) + 1
+    if n < 2 ** 21:  # the three corners as one number (in the same order as the three one after the other)
+        one = (key[:, 0].astype(np.int64) * n + key[:, 1]) * n + key[:, 2]
+        order = np.argsort(one, kind="stable")
+        alike = np.flatnonzero(one[order][1:] == one[order][:-1])
+    else:
+        order = np.lexsort(key.T[::-1])
+        alike = np.flatnonzero((key[order][1:] == key[order][:-1]).all(1))
     drop = np.zeros(len(tri), bool)
     for h in alike.tolist():
         a, b = order[h], order[h + 1]
@@ -2316,35 +2342,151 @@ def _between(curve: _Curve, a: np.ndarray, b: np.ndarray, whole: bool) -> _Curve
     return _Curve(lambda u: f(lo + np.mod(u - lo, span)), t0, end, marks=np.linspace(t0, end, 17))
 
 
-def _dropped(at, flat: list, points: np.ndarray, reach: float, close: float):
-    """The parameters (u, v) of points that lie along a curve given in a surface's parameters (flat:
-    its pieces; at: the surface): each point's nearest place on the curve. None when a point is
-    further than reach from all of it. Where the curve ends at the place it starts from (within
-    close), a first or last point at that place takes the end that the point next to it is nearer
-    to along the curve."""
-    n = len(points)
-    best, along, uv = np.full(n, np.inf), np.zeros(n), np.zeros((n, 2))
-    for k, c in enumerate(flat):
-        def lifted(t, c=c):
-            return at(c.f(t)[:, :2])
+def _dropped(at, jobs: list, reach: float, close: float) -> list:
+    """For each job (flat, points): the parameters (u, v) of points that lie along a curve given in a
+    surface's parameters (flat: its pieces; at: the surface), each point's nearest place on the curve;
+    None for a job with a point further than reach from all of its curve. Where a curve ends at the
+    place it starts from (within close), a first or last point at that place takes the end that the
+    point next to it is nearer to along the curve.
 
-        # (looked for in each half of the piece by itself: on a piece that comes round to its start, a
-        # point near that place is as near to the piece's first stretch as to its last)
-        count, middle = (17 if c.kind == "line" else 65), (c.lo + c.hi) / 2
-        for lo, hi in ((c.lo, middle), (middle, c.hi)):
-            t = nearest_param(lifted, lo, hi, points, np.linspace(lo, hi, count))
-            off = np.linalg.norm(lifted(t) - points, axis=1)
-            nearer = off < best
-            best[nearer], along[nearer], uv[nearer] = off[nearer], k + (t[nearer] - c.lo) / (c.hi - c.lo), c.f(t[nearer])[:, :2]
-    if not (best <= reach).all():
-        return None
-    if n > 2:
-        ends = np.stack([flat[0].f(np.array([flat[0].lo]))[0, :2], flat[-1].f(np.array([flat[-1].hi]))[0, :2]])
-        start, end = at(ends)
-        for i, j in ((0, 1), (n - 1, n - 2)):
+    Each piece is looked through in each of its halves by itself (on a piece that comes round to its
+    start, a point near that place is as near to the piece's first stretch as to its last). All the
+    jobs of a face are looked through together: every point is followed by the same steps as when it
+    is looked for alone (see _nearest), so it comes to the same place, to the last bit."""
+    searches = []  # (job, piece number, piece, lo, hi, grid)
+    for j, (flat, _) in enumerate(jobs):
+        for k, c in enumerate(flat):
+            count, middle = (17 if c.kind == "line" else 65), (c.lo + c.hi) / 2
+            for lo, hi in ((c.lo, middle), (middle, c.hi)):
+                searches.append((j, k, c, lo, hi, np.linspace(lo, hi, count)))
+    found, there = _nearest(at, [(c, lo, hi, grid, jobs[j][1]) for j, _, c, lo, hi, grid in searches])
+    state = [(np.full(len(points), np.inf), np.zeros(len(points)), np.zeros((len(points), 2))) for _, points in jobs]
+    for (j, k, c, *_), t, pts_t in zip(searches, found, there):
+        best, along, uv = state[j]
+        off = np.linalg.norm(pts_t - jobs[j][1], axis=1)
+        nearer = off < best
+        best[nearer], along[nearer], uv[nearer] = off[nearer], k + (t[nearer] - c.lo) / (c.hi - c.lo), c.f(t[nearer])[:, :2]
+    out: list = []
+    ends, owners = [], []
+    for j, ((flat, points), (best, along, uv)) in enumerate(zip(jobs, state)):
+        if not (best <= reach).all():
+            out.append(None)
+            continue
+        out.append(uv)
+        if len(points) > 2:
+            ends.append(np.stack([flat[0].f(np.array([flat[0].lo]))[0, :2], flat[-1].f(np.array([flat[-1].hi]))[0, :2]]))
+            owners.append(j)
+    if not ends:
+        return out
+    places = at(np.concatenate(ends))
+    for n, j in enumerate(owners):
+        (flat, points), (_, along, uv) = jobs[j], state[j]
+        start, end = places[2 * n], places[2 * n + 1]
+        last = len(points) - 1
+        for i, beside in ((0, 1), (last, last - 1)):
             if _gap(points[i], start) <= close and _gap(points[i], end) <= close:
-                uv[i] = ends[0] if along[j] < len(flat) / 2 else ends[1]
-    return uv
+                uv[i] = ends[n][0] if along[beside] < len(flat) / 2 else ends[n][1]
+    return out
+
+
+_LIFT_ROWS = 4096  # places on a surface worked out at once: enough to keep numpy busy, few enough to keep memory down
+_LOT = 65536  # triangles looked at once where each would take a few numbers of its own
+
+
+def _basis_values(knots: np.ndarray, p: int, t: np.ndarray) -> tuple:
+    """stepgeom.basis without the slopes: (span, values), the values worked out by the same steps in
+    the same order, to the last bit, a column at a time."""
+    n = len(knots) - p - 1
+    live = np.flatnonzero(knots[p:n] < knots[p + 1:n + 1]) + p
+    span = live[np.clip(np.searchsorted(knots[live], t, side="right") - 1, 0, len(live) - 1)]
+    values = [np.ones(len(t))] + [None] * p
+    left, right = [None] * (p + 1), [None] * (p + 1)
+    for j in range(1, p + 1):
+        left[j] = t - knots[span + 1 - j]
+        right[j] = knots[span + j] - t
+        saved = 0.0
+        for r in range(j):
+            temp = values[r] / (right[r + 1] + left[j - r])
+            values[r] = saved + right[r + 1] * temp
+            saved = left[j - r] * temp
+        values[j] = saved
+    return span, np.stack(values, axis=1)
+
+
+def _spline_at(s: BSplineCurve, t) -> np.ndarray:
+    """s.evaluate(t, wrap=False), worked out by the same steps to the last bit, without the slopes the
+    reader has no use for (the points of a B-spline curve of the file)."""
+    t = np.clip(np.asarray(t, np.float64), s.lo, s.hi)
+    span, values = _basis_values(s.knots, s.p, t)
+    h = np.einsum("ni,nik->nk", values, s.cw[span[:, None] - s.p + np.arange(s.p + 1)])
+    return h[:, :3] / h[:, 3:]
+
+
+def _surface_at(s: BSplineSurface, uv) -> np.ndarray:
+    """s.evaluate(uv), worked out by the same steps to the last bit, without the slopes (the points of
+    a B-spline surface of the file, at the file's parameters)."""
+    u, v = s._params(uv)
+    su, bu = _basis_values(s.ku, s.pu, u)
+    sv, bv = _basis_values(s.kv, s.pv, v)
+    c = s.cw[(su[:, None] - s.pu + np.arange(s.pu + 1))[:, :, None], (sv[:, None] - s.pv + np.arange(s.pv + 1))[:, None, :]]
+    h = np.einsum("nj,njk->nk", bv, np.einsum("ni,nijk->njk", bu, c))
+    return h[:, :3] / h[:, 3:]
+
+
+def _lifted_many(at, parts: list) -> tuple:
+    """For each (curve in a surface's parameters, parameters along it): (the places in the surface's
+    parameters, the points there). Each curve is evaluated once for all its parameters and the surface
+    once for every curve's (in lots of _LIFT_ROWS): each row is worked out as it would be alone."""
+    uvs: list = [None] * len(parts)
+    by_curve: dict = {}
+    for n, (c, _) in enumerate(parts):
+        by_curve.setdefault(id(c), []).append(n)
+    for ns in by_curve.values():
+        ts = np.concatenate([parts[n][1] for n in ns])
+        got = parts[ns[0]][0].f(ts)[:, :2] if len(ts) else np.zeros((0, 2))
+        cuts = np.cumsum([len(parts[n][1]) for n in ns])[:-1]
+        for n, piece in zip(ns, np.split(got, cuts)):
+            uvs[n] = piece
+    every = np.concatenate(uvs) if uvs else np.zeros((0, 2))
+    pts = np.concatenate([at(every[a:a + _LIFT_ROWS]) for a in range(0, len(every), _LIFT_ROWS)]) if len(every) else np.zeros((0, 3))
+    return uvs, np.split(pts, np.cumsum([len(uv) for uv in uvs])[:-1])
+
+
+def _nearest(at, searches: list) -> tuple:
+    """For each search (curve in a surface's parameters, lo, hi, grid, points): the parameter in
+    [lo, hi] where the surface along the curve comes nearest each point, found as
+    stepgeom.nearest_param finds it (the best of the grid, then nine rounds of closing in on nine
+    places around the best so far), every search taking its steps together with the others; and the
+    points of the surface there. The middle one of the nine is the best so far itself, whose point is
+    known already."""
+    fan = np.linspace(-1.0, 1.0, 9)
+    others = np.array([0, 1, 2, 3, 5, 6, 7, 8])
+    _, grids = _lifted_many(at, [(c, grid) for c, _, _, grid, _ in searches])
+    ats, hs, held = [], [], []
+    for (_, _, _, t, targets), pts in zip(searches, grids):
+        best = np.empty(len(targets), np.int64)
+        rows = max(1, 250_000 // max(len(t), 1))
+        for a in range(0, len(targets), rows):
+            d = targets[a:a + rows, None, :] - pts[None]
+            best[a:a + rows] = np.einsum("ijk,ijk->ij", d, d).argmin(1)
+        here = t[best]
+        ats.append(here)
+        hs.append(np.maximum(t[np.minimum(best + 1, len(t) - 1)] - here, here - t[np.maximum(best - 1, 0)]))
+        held.append(pts[best])
+    for _ in range(9):
+        cands = [np.clip(here[:, None] + h[:, None] * fan[None], lo, hi) for here, h, (_, lo, hi, _, _) in zip(ats, hs, searches)]
+        _, got = _lifted_many(at, [(c, cand[:, others].ravel()) for cand, (c, *_) in zip(cands, searches)])
+        for s, (cand, pts, (_, _, _, _, targets)) in enumerate(zip(cands, got, searches)):
+            n = len(targets)
+            nine = np.empty((n, 9, 3))
+            nine[:, others] = pts.reshape(n, 8, 3)
+            nine[:, 4] = held[s]
+            d = nine - targets[:, None, :]
+            pick = np.einsum("ijk,ijk->ij", d, d).argmin(1)
+            ats[s] = cand[np.arange(n), pick]
+            held[s] = nine[np.arange(n), pick]
+            hs[s] = hs[s] / 3
+    return ats, held
 
 
 def _clusters(points: np.ndarray, tol: float) -> np.ndarray:
@@ -2410,19 +2552,34 @@ def _facing(positions: np.ndarray, tri: np.ndarray, owners: np.ndarray) -> np.nd
     doesn't say which of its sides is the outside.)"""
     if not len(tri):
         return tri
+    # (what is no longer needed is let go of as soon as it can be: on a big mesh these lists of every side
+    # of every triangle, eight bytes a side, are most of the memory a file takes)
     n = int(tri.max()) + 1
-    a, b = tri.ravel(), tri[:, [1, 2, 0]].ravel()
-    key = np.minimum(a, b).astype(np.int64) * n + np.maximum(a, b)
+    a, b = tri.ravel(), tri[:, [1, 2, 0]].ravel()  # each side of each triangle (triangle * 3 + side): from a to b
+    key = np.minimum(a, b).astype(np.int64)
+    key *= n
+    key += np.maximum(a, b)
+    del b
     order = np.argsort(key, kind="stable")
-    ks = key[order]
-    start = np.flatnonzero(np.concatenate([[True], ks[1:] != ks[:-1]]))
-    count = np.diff(np.concatenate([start, [len(ks)]]))
+    key = key[order]
+    alone = np.concatenate([[True], key[1:] != key[:-1]])
+    del key
+    start = np.flatnonzero(alone)
+    del alone
+    count = np.diff(np.concatenate([start, [len(order)]]))
+    closed = bool((count == 2).all())
     two = start[count == 2]
+    del start, count
     h1, h2 = order[two], order[two + 1]
+    del order, two
     f1, f2 = owners[h1 // 3], owners[h2 // 3]
-    against = (a[h1] < b[h1]) == (a[h2] < b[h2])  # both run along the edge the same way: one of the two faces is turned
+    onward = np.array([1, 2, 0])  # (the corner a side runs to: the next of its triangle's three)
+    to1, to2 = a[h1 - h1 % 3 + onward[h1 % 3]], a[h2 - h2 % 3 + onward[h2 % 3]]
+    against = (a[h1] < to1) == (a[h2] < to2)  # both run along the edge the same way: one of the two faces is turned
+    del a, h1, h2, to1, to2
     differ = f1 != f2
     links = np.unique(np.stack([f1[differ], f2[differ], against[differ]], axis=1), axis=0)
+    del f1, f2, against, differ
     next_to: dict = {}
     for p, q, turn in links.tolist():
         next_to.setdefault(p, []).append((q, turn))
@@ -2445,8 +2602,13 @@ def _facing(positions: np.ndarray, tri: np.ndarray, owners: np.ndarray) -> np.nd
     tri = tri.copy()
     rows = flip[owners]
     tri[rows] = tri[rows][:, ::-1]
-    if (count == 2).all():  # closed: out of the solid
-        p = positions[tri] - positions.mean(0)
-        if float(np.einsum("ij,ij->i", p[:, 0], np.cross(p[:, 1], p[:, 2])).sum()) < 0:
+    del rows
+    if closed:  # out of the solid: the volume each triangle's corners span with the middle, added up, a lot at a time
+        middle = positions.mean(0)
+        share = np.empty(len(tri))
+        for k in range(0, len(tri), _LOT):
+            p = positions[tri[k:k + _LOT]] - middle
+            share[k:k + _LOT] = np.einsum("ij,ij->i", p[:, 0], np.cross(p[:, 1], p[:, 2]))
+        if float(share.sum()) < 0:
             tri = tri[:, ::-1]
     return tri
