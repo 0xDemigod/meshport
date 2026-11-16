@@ -1,6 +1,6 @@
 # meshport
 
-Read and write FBX, glTF, 3DS, USD, Alembic and OBJ, read Blender's .blend files and STEP and BREP CAD files, and write STL, in pure Python. No FBX SDK, no 3D app, no CAD kernel, no compiled code: just NumPy.
+Read and write FBX, glTF, 3DS, USD, Alembic and OBJ, read Blender's .blend files and STEP, BREP and IGES CAD files, and write STL, in pure Python. No FBX SDK, no 3D app, no CAD kernel, no compiled code: just NumPy.
 
 What's new: see the [changelog](CHANGELOG.md).
 
@@ -257,6 +257,73 @@ To run it on your own files: `python benchmarks/make_brep_corpus.py CORPUS` (nee
 
 **What it doesn't, yet.** Each of these is refused by name, never skipped: the binary kind of BREP; a face without a surface (triangles only); an edge with neither kind of curve; shapes marked internal or external; a left-handed set of axes; an offset curve in a surface's parameters or swept into a surface; a mirrored placement inside a solid (one that places a whole solid is read).
 
+## IGES
+
+IGES (`.igs`, `.iges`) is the oldest of the neutral CAD formats still in use: lines of 80 columns, a directory with two lines for every entity, and each entity's numbers after it. meshport reads it from the published specification (IGES 5.3) alone. What it reads so far is the kind of file most programs write: every face a trimmed surface (entity 144), which is a surface and the curves that bound it, with no word on which faces share an edge. The faces go to the same mesher STEP and BREP files go to, at the same three detail levels, each mesh as fine as its own size asks. This is a first part of the format, measured as it stands; what is not read yet is listed at the end and refused by name.
+
+```
+meshport part.igs part.stl
+meshport part.igs part.stl --detail fine     # coarse, normal (the default) or fine
+```
+
+```python
+scene = meshport.load("part.igs", detail="fine")   # or iges.read(data, detail="fine") on the file's bytes
+print(meshport.iges.report(data))                   # how the loose faces closed: per mesh, the edges shared and the edges left free
+```
+
+Lengths are in the unit the file's global section names (by its flag, or by name when the flag says so; inches when it says nothing), divided by the model scale it gives, and come out in metres with the file's Z turned up into the scene's Y. Face colours (the eight numbered ones and colour definitions) become materials. Entities a file marks as not shown, as parts of other entities, or as notes and definitions are not drawn; curves and points standing by themselves are left out, as a STEP file's wires are.
+
+**Closing loose faces.** A closed mesh needs the two faces at an edge to be cut at the same points, and a file of trimmed surfaces does not say which faces meet. meshport finds out. The ends of all boundary curves that lie within the file's tolerance of each other are one corner, and so are the end of one piece of a boundary and the start of the next, which the file itself says are one place. Two boundary curves between the same two corners that run along the same path within that tolerance are one edge, cut into points once and used by both faces. The tolerance is the finest length the file's global section names, or a millionth of the model's size where that is more, and never more than a ten-thousandth of the size. Faces joined by shared edges are one mesh, made as fine as its own size asks and turned so that all of it faces one way: out of the solid when it is closed (a trimmed surface does not say which of its sides is the outside). Nothing is closed by moving anything further than the tolerance. Faces that only lie near each other stay apart; two solids that touch along a whole face, where four boundary curves run along each edge, stay two meshes; a model that is an open sheet stays open; and `iges.report()` gives for each mesh its faces, the edges two faces share and the edges left free. The tests have each of these with a control: a box, a cylinder and a block with a free-form top written as loose faces and closed to their formula's volume (with the matching switched off, six faces and 24 free edges), a box without its lid (4 free edges, reported open), two boxes with a face in common (two closed meshes of 6,000 mm³ each), boxes a hundredth of a millimetre apart (not joined), and a lid moved sideways by less and by more than the tolerance (closed up to it, 8 free edges beyond it).
+
+A boundary may come twice, as curves in space and as curves in its surface's own parameters. meshport uses the one the file prefers (the curves in space when it states no preference), checks the two against each other, and where they are not in one place leaves the one at fault: a boundary whose pieces do not meet end to end, or a curve in space that is nowhere near its surface. On a sphere, where a closed curve has the sphere on both its sides, the face is the side the boundary encloses in the sphere's parameters.
+
+**Measured against gmsh.** Every IGES file measured here was written by gmsh (OpenCASCADE) from the parts of the STEP corpus and of the STEP development sets: no IGES file from another program was at hand, and none was fetched. gmsh writes IGES one way only, loose trimmed surfaces, whichever of its options are set (21 were tried one by one; solids with topology, entity 186, cannot be had from it). What can be varied is the geometry it is given, so each part was written twice: as read (planes, surfaces of revolution, tabulated cylinders, lines, arcs, conics and whatever splines the part has) and with every curve and surface turned into a rational B-spline first. Of the corpus's 49 parts gmsh wrote 47 (26 of NIST's and the 21 with a known volume; it cannot read nist_stc_07 nor the file that holds triangles only) and all 264 parts of the eight development sets, 618 files with the spline copies. They hold thirteen kinds of entity and nothing else: lines (110), circular arcs (100), conic arcs (104: ellipses, hyperbolas and parabolas), rational B-spline curves (126), composite curves (102), planes (108), surfaces of revolution (120), tabulated cylinders (122), rational B-spline surfaces (128), transformation matrices (124, mirroring ones in 153 files), curves on surfaces (142), trimmed surfaces (144) and one group (402) per file. Each IGES part is held to the STEP part it was written from: that part's volume, and its fine reference mesh for the surface. gmsh reads the same `.igs` the two ways Latheport runs it (faces sewn and solids rebuilt; and, where that fails, once more without), each engine converts each part in a fresh Python, taking turns, with 60 seconds allowed per conversion.
+
+At "normal" detail, on the 47 parts of the corpus written as read (three conversions each, the median taken):
+
+| | **meshport** | gmsh 4.15.2, as Latheport 1.5.1 runs it | gmsh, with the second try |
+|---|---|---|---|
+| Size | **70 KB** of Python on top of the STEP reader's | 141 MB | |
+| Parts opened, of 47 | **47** | 21 | 33 |
+| Closed meshes (every edge shared by exactly two triangles) | **47 of 47** | 21 of 21 | 30 of 33 |
+| Volume within 0.1% of the model's | **47 of 47** | 13 of 21 | 22 of 33 |
+| Surface within 0.1% of the part's size of the reference, everywhere | **46 of 46** | 21 of 21 | 31 of 33 |
+| Volume within 0.1% of the exact value (parts with a formula) | **18 of 18** | 8 of 12 | 11 of 17 |
+| Triangles per part, median ¹ | **4,068** | | 13,984 |
+| Time per part, fresh process, median ¹ | **0.33 s** | | 1.07 s |
+| Peak memory, median ¹ | **42 MB** | | 62 MB |
+
+¹ On the 33 parts both opened.
+
+Of the 14 parts gmsh did not open at "normal" even with its second try, 8 were still running after 60 seconds (the torus among them: on that file gmsh gives no answer in 300 seconds either) and 6 ended with gmsh's own refusal of its one-dimensional mesh. At "fine" meshport opened and closed all 47 with the volume within 0.1% on 47 and the surface on 46 of 46; gmsh with its second try opened 29 (closed 28, volume 28). At "coarse" meshport opened and closed all 47, the surface within the mark on 46 of 46 and the volume on 34: the other 13 are 0.11% to 0.21% off, and gmsh is further off on every one of the 10 it opened (0.23% to 55%). No part took meshport twice gmsh's time at any level (the closest 1.23 times; medians 0.36 s against 0.84 s at coarse and 0.46 s against 1.83 s at fine, on the 38 and 29 parts both opened), and none took more memory (40 against 60 MB, 45 against 90 MB). meshport's slowest part took 4.5 s at normal and 8.2 s at fine (nist_ctc_02, 635 faces).
+
+The 21 parts with a known volume written as splines (every curve a 126, every surface a 128): meshport opened all 21 at every level, with the volume within 0.1% on 18, 21 and 21 at coarse, normal and fine, and the 18 exact volumes met on 16, 18 and 18. One part misses at every level: block_fillet, where a fillet written as a spline surface comes out up to 1.5% of the part's size off its place (and with 2 open edges at normal). gmsh with its second try opened 18 of the 21. At fine one part (sphere_flat) took 2.13 times gmsh's time and four took more memory; the medians are 0.40, 0.49 and 1.10 s against gmsh's 0.38, 0.50 and 1.68 s. NIST's parts and the development sets as splines were not put through the scorer; a single untimed pass at normal detail is in the last paragraph of this section.
+
+**The development sets.** The 264 parts of the eight STEP development sets (parts with a known volume, from the recipes the STEP reader was built on), written as read; one conversion per engine and level, taking turns:
+
+| | coarse | normal | fine |
+|---|---|---|---|
+| **meshport**: opened, of 264 | **264** | **264** | **264** |
+| closed | **258** | **258** | **258** |
+| volume within 0.1% of the model's, of 256 measured | **196** | **253** | **256** |
+| surface within 0.1% of the part's size, of 253 measured | **253** | **253** | **253** |
+| gmsh as Latheport 1.5.1 runs it: opened | 216 | 216 | 216 |
+| gmsh with the second try: opened | 223 | 223 | 223 |
+| closed | 213 | 215 | 215 |
+| volume within 0.1%, of 216 measured | 54 | 170 | 211 |
+| time per part, median, where both opened | **0.27 s** against 0.41 s | **0.29 s** against 0.52 s | **0.33 s** against 1.71 s |
+| peak memory, median, where both opened | **39 MB** against 57 MB | **39 MB** against 58 MB | **41 MB** against 75 MB |
+
+The 6 parts meshport does not close are the six files in which gmsh wrote a hole's curve in the wrong place (next paragraph); 2 more parts go unmeasured in volume and 5 more in surface because the kernel's own reading of the STEP part is no reference (as in the STEP scores). Of the 60 parts over the volume mark at coarse, gmsh is nearer on none. The 3 over it at normal are 0.10% to 0.12% off, where the STEP reader is 0.10% to 0.11% off on the same three parts, and gmsh opened none of the three. No part took meshport twice gmsh's time at any level (the closest 1.27 times). One part took more memory than gmsh at normal (65 against 59 MB) and six at fine (76 to 139 MB against 74 to 81), each where meshport makes more triangles than gmsh (97,000 to 280,000 against 62,000 to 83,000 at fine) and is still the quicker.
+
+The results are in `benchmarks/results/m5-iges.json` (the corpus, as read and as splines) and `m5-iges-dev.json` (the development sets). To make them again: `python benchmarks/make_iges_corpus.py CORPUS --sets generated,nist` writes the IGES files with gmsh, and `python benchmarks/score_step2.py CORPUS --format iges --sets generated,generated-nurbs,nist` scores them.
+
+**gmsh and its own IGES files.** gmsh is the baseline here, and it is not at home in the files it writes. Its own kernel, sewing the faces of a file it has just written, makes a solid of 74 of the 311 files written as read and of 139 of the 311 written as splines; where it makes none, Latheport's second try meshes the loose faces, which is why most of its meshes above still close. It reads the face of its own torus file back with no area and then does not finish meshing it. In 6 of the 264 development parts (a cylinder cut by a slanted plane, where the cut is an ellipse written as a spline) gmsh wrote the curve in space of that edge a quarter turn round from where the same file's curve in the cylinder's parameters puts it, up to 1,199 mm away: meshport reads the cylinder from its parameters, but the plane next to it has only the misplaced curve for its hole, so the file's faces do not close. gmsh makes no solid of these files either; its mesh of the loose faces still closes for the two where the curve is only 0.5 and 0.6 mm out (within 0.05% of the model's volume), where meshport, which joins nothing further apart than its tolerance, leaves two edges free. The six are marked in the results as files that are another shape than their model, with the figures, and held to nothing. A file's model scale, which the specification says divides its lengths, is applied by meshport and ignored by gmsh (a hand-written box at scale 2 is 750 mm³ here and 6,000 there), and a parabola written the specification's first way (A x² + E y = 0) is read by gmsh as another curve; gmsh writes its own parabolas the other way, which both read.
+
+**What it doesn't read, yet.** Each of these is refused by name when a file shows it, never skipped: solids with topology (entity 186, with its shells, faces, loops, edge and vertex lists), bounded surfaces (143 with its boundaries, 141), subfigures (308 and 408: a part used several times), offset curves and surfaces (130, 140), parametric spline surfaces (114), ruled surfaces (118), the analytic surfaces 190 to 198, a surface that stands by itself and not under a trimmed one, a conic arc that is not in the standard position, a transformation matrix of another form than 0 or 1, a surface swept from a curve of more than 128 pieces, and the compressed and binary forms of the format (nothing here writes them). Names (entity labels and name properties), levels and groups are not kept: the entities of a group are read each by itself. 
+
+**Limits of the evidence.** Every IGES file measured was written by one program. Files from other CAD systems are what this reader has not seen: they bring solids with topology, bounded surfaces, subfigures, names and levels, edges split differently on the two faces they join (which the closing of loose faces does not handle yet: it joins edges that run between the same two corners), and looser tolerances than a millionth of the model's size. In a single untimed pass at normal detail over the spline copies that the scorer was not run on (NIST's 26 parts and the 264 development parts), meshport opened 285 of 290 (5 refused by the mesher on a closed spline surface); 5 more came out as another shape (0.7% to 34% off in volume) and one with a single open edge, all on spheres, cones and tori written as spline surfaces, whose faces are laid out from points in space instead of from the file's own parameters. That is the next thing to mend.
+
 ## Where it came from
 
 meshport was written for [Latheport](https://github.com/puretechteam/Latheport), a drag-and-drop file converter and editor (called ConvertAll until 1.5). Latheport used to need Blender for FBX:
@@ -304,6 +371,7 @@ formats and the others got faster, by 1.8 to 5.5 times, in full app runs on this
 | Wavefront OBJ | ✓ (with its .mtl files and textures) | ✓ (with .mtl and texture files) |
 | STEP (`.step`, `.stp`: AP203, AP214, AP242) | ✓ (solids and surface models, as triangle meshes) | – |
 | OpenCASCADE BREP (`.brep`, `.brp`: the text kind) | ✓ (solids and surface models, as triangle meshes) | – |
+| IGES (`.igs`, `.iges`: files of trimmed surfaces) | ✓ (loose faces closed into solids where they close, as triangle meshes) | – |
 | STL (binary) | – | ✓ (millimetres, Z up) |
 
 What comes across in both directions:
@@ -400,6 +468,7 @@ Conventions are glTF's: right-handed, +Y up, 1 unit = 1 meter. UVs have v = 0 at
 - **Real-world 3DS files, on their own.** Every file saved on its first frame comes out exactly as its stored geometry, hierarchy included; one saved part way through comes out, posed on that frame, as the geometry 3ds Max stored; and normals match a literal implementation of the smoothing-group rule. To rerun on your own files: `MESHPORT_3DS_CORPUS=path/to/folder pytest tests/test_corpus_3ds.py` (add `MESHPORT_UNITY` to compare with Autodesk's reader too).
 - **STEP against gmsh (OpenCASCADE).** See [STEP](#step) and `benchmarks/score_step2.py`: NIST's MBE PMI test cases and parts with a known volume, every check with a control that must fail. `tests/test_step.py` writes its own small STEP files (`tests/stepfile.py`) with volumes and areas known from their formulas, and a loop of cut-short and bit-flipped files that may only be refused.
 - **BREP against gmsh (OpenCASCADE).** See [BREP](#brep) and `benchmarks/score_step2.py --format brep`: the same parts, written as BREP by gmsh (`benchmarks/make_brep_corpus.py`). `tests/test_brep.py` writes its own small BREP files (`tests/brepfile.py`) with volumes known from their formulas, each check with a control that must fail, and a loop of cut-short and bit-flipped files that may only be refused. gmsh's kernel reads the hand-written boxes, cylinders, cone, sphere and torus back with the formula's volume.
+- **IGES against gmsh (OpenCASCADE).** See [IGES](#iges) and `benchmarks/score_step2.py --format iges`: the same parts, written as IGES by gmsh two ways (`benchmarks/make_iges_corpus.py`), each held to the STEP part it was written from. `tests/test_iges.py` writes its own small IGES files (`tests/igesfile.py`) with volumes known from their formulas: 73 tests, each with a control that must fail, among them a loop of 3,000 cut-short and bit-flipped files (24,000 in a longer run: 0 crashes, the slowest 0.47 s).
 - **Against ufbx and Assimp.** See [Why meshport?](#why-meshport) and `benchmarks/compare_readers.py`.
 - **USD against Pixar's library.** `tests/test_usd_interop.py` (set `MESHPORT_PXR_PYTHON` to a Python with `usd-core`) has Pixar's library read meshport's files and run its validators, and builds the 17-file corpus above for meshport to read. With the copy of Pixar's library inside Blender, set `PXR_WORK_THREAD_LIMIT=1` too: its validators trip over their own threads otherwise. See [USD, Alembic and .blend](#usd-alembic-and-blend).
 - **USD, Alembic and .blend against Blender.** Run whenever Blender is installed: Blender reads meshport's USD and Alembic, meshport reads Blender's USD, Alembic and .blend, and both sides agree point for point. `tests/data/scene.blend` (rebuilt by `tests/data/make_blend_fixture.py`) covers every rotation mode, parenting with an inverse matrix, negative scale, a collection instance, a packed texture and two UV maps. `tests/data/modifiers.blend` (23 objects: every supported modifier and setting, a stack, a modifier that's off and one meshport skips) and `tests/data/curves.blend` (25 objects: every kind of curve, fill, text in a packed font and in Blender's own, and metaball families) are compared with Blender's GLB exports of them object by object. `tests/data/scene_283.blend` and `scene_35.blend` are the same scene saved by Blender 2.83 and 3.5, which store meshes the old way. `tests/test_blend_corpus.py` (with `MESHPORT_BLEND_CORPUS`) checks a folder of .blend files against Blender's exports of them, object by object; the three fixture scripts take `-- OUT_DIR NAME` to write their files with any Blender from 2.83 on.
@@ -432,6 +501,7 @@ Code layout:
 - `src/meshport/step21.py`: STEP files as text (the instances of ISO 10303-21).
 - `src/meshport/step.py`: the solids of a STEP file → `Scene`.
 - `src/meshport/brep.py`: the solids of a BREP file → `Scene`.
+- `src/meshport/iges.py`: the trimmed surfaces of an IGES file, closed into solids → `Scene`.
 - `src/meshport/stepgeom.py`: the curves and surfaces of STEP and BREP files, each as its formula both ways.
 - `src/meshport/stepmesh.py`: triangles from the faces of a solid, for both.
 - `src/meshport/stl.py`: `Scene` → STL.
