@@ -20,18 +20,32 @@ closed. An edge that no other face runs along stays free, and its mesh stays ope
 is closed by moving points further than the tolerance. report() says how many edges were shared
 and how many stayed free.
 
+An edge that no partner was found for may run along two or more edges of the face next door,
+which has it in pieces: it is cut at the corners of the other free edges that lie on it, within
+the same tolerance, and the pieces look for partners again.
+
 A boundary may be given as curves in space, as curves in its surface's parameters, or both. With
 both, the one the file prefers is used (the curves in space when it has no preference) unless
 that one is at fault and the other is not; report() counts the boundaries whose two forms are
-not in one place.
+not in one place. A face on a rational B-spline surface that closes on itself or runs into a
+point is laid out in the file's own parameters: each point cut from its edges in space is put
+where its curve in the parameters has it.
 
-Read: lines, circular and conic arcs, lines of points, parametric and rational B-spline curves and
-curves made of those; planes, surfaces of revolution, tabulated cylinders and rational B-spline
-surfaces, each under a trimmed surface; transformation matrices, mirroring ones too; colours.
-Not read yet, and refused by name when a file shows them: bounded surfaces (143), solids with
-topology (186) and their faces and shells, subfigures (408), offset curves and surfaces,
-parametric spline surfaces, ruled surfaces, the analytic surfaces 190 to 198, and a surface that
-stands by itself. Entities marked as not shown, as parts of other entities, or as notes and
+Solids with topology (186, with their shells, faces, loops and edge and vertex lists) say which
+faces share an edge, so nothing is looked for: each is one mesh, turned out of the solid when it
+is closed, its voids the other way, and turned the way the file's flags say when it is open.
+Bounded surfaces (143, 141) are loose faces like trimmed ones. A subfigure (308) is made once and
+shown by a node at each place an instance (408) puts it. A name property (406 form 15), else the
+entity's label, names a mesh.
+
+Read: lines, circular and conic arcs (anywhere in their plane), lines of points, parametric and
+rational B-spline curves, offset curves and curves made of those; planes, surfaces of revolution,
+tabulated cylinders, ruled surfaces, rational B-spline surfaces, parametric spline surfaces,
+offset surfaces and the analytic surfaces 190 to 198, as the surface of a face; transformation
+matrices, mirroring ones too; colours. Refused by name: a surface that stands by itself, an
+offset curve whose distance another curve gives, an offset surface with a matrix of its own.
+Levels are not kept (the scene has no place for them), and the entities of a group (402) are read
+each by itself. Entities marked as not shown, as parts of other entities, or as notes and
 definitions are not drawn; curves and points by themselves are left out.
 
 Lengths are in the unit the global section names (model scale applied); the file's Z-up frame is
@@ -48,7 +62,16 @@ import os
 import numpy as np
 
 from .blendcurve import _area, _inside
-from .scene import DAMAGED, Budget, Material, Mesh, MeshportError, Node, Scene
+from .scene import (
+    DAMAGED,
+    MAX_NODES,
+    Budget,
+    Material,
+    Mesh,
+    MeshportError,
+    Node,
+    Scene,
+)
 from .step import DETAIL, GAP, MAX_POINTS, MAX_TRIANGLES
 from .stepgeom import (
     CLOSE,
@@ -60,21 +83,25 @@ from .stepgeom import (
     Cone,
     Cylinder,
     Extrusion,
+    Offset,
     Plane,
     Quality,
     Revolution,
     Sphere,
+    Surface,
     Torus,
     frame,
     nearest_param,
     refine_params,
     unit,
 )
-from .stepmesh import Mesher, _Stereo
+from .stepmesh import Mesher, _Flat, _Stereo
 
 MAX_DEPTH = 32            # curves made of curves, matrices that have matrices
 MAX_FACES = 2_000_000     # faces one file may place
 MAX_SWEPT = 128           # pieces of a curve that is swept or turned into a surface
+MAX_CUT_WORK = 20_000_000  # corners looked at when free edges are cut where others end on them
+MAX_PATCHES = 250_000     # patches of one parametric spline surface
 AGREE = 1e-3              # of a boundary's size: its two forms may be this far apart and still be the same boundary
 NOWHERE_NEAR = 0.05       # of a boundary's size: a curve in space this far off its surface is not that surface's boundary
 TOLERANCE = 1e-6          # of a model's size: ends and edges this close are one, when the file names nothing coarser
@@ -97,7 +124,7 @@ _ENTITIES = {
     406: "a property", 408: "a subfigure instance", 502: "a vertex list", 504: "an edge list", 508: "a loop",
     510: "a face", 514: "a shell",
 }
-_FACES = (143, 144, 186, 408, 510, 514)  # what is shown as faces; all but the trimmed surface are not read yet
+_FACES = (143, 144, 186, 408, 510, 514)  # what is shown as faces, solids or placed subfigures
 _ALONE = (108, 114, 118, 120, 122, 128, 140, 190, 192, 194, 196, 198)  # surfaces: read as the surface of a trimmed one only
 _FRACTIONS = np.array([0.0, 0.25, 0.5, 0.75, 1.0])  # where along an edge it is looked at to tell it from another
 
@@ -385,6 +412,22 @@ class _Curve:
             return _Curve(lambda u: spline.evaluate(u, wrap=False), self.lo, self.hi, kind, info, self.marks, spline)
         return _Curve(lambda u: f(u) @ r.T + t, self.lo, self.hi, kind, info, self.marks)
 
+    def backwards(self) -> _Curve:
+        """The same curve, run from its end to its start."""
+        f, lo, hi = self.f, self.lo, self.hi
+        info = (self.info[1], self.info[0]) if self.kind == "line" else self.info
+        marks = None if self.marks is None else (lo + hi - self.marks)[::-1]
+        return _Curve(lambda t: f(lo + hi - t), lo, hi, self.kind, info, marks)
+
+    def part(self, lo: float, hi: float) -> _Curve:
+        """The curve between two of its parameters."""
+        info, marks = self.info, self.marks
+        if self.kind == "line":
+            info = tuple(self.f(np.array([lo, hi])))
+        if marks is not None:
+            marks = np.concatenate([[lo], marks[(marks > lo) & (marks < hi)], [hi]])
+        return _Curve(self.f, lo, hi, self.kind, info, marks, self.spline)
+
     def points(self, q: Quality) -> np.ndarray:
         """The curve cut into points from its start to its end, close enough together for q."""
         lo, hi = self.lo, self.hi
@@ -431,19 +474,68 @@ def _turn(points: np.ndarray, origin: np.ndarray, z: np.ndarray, angle) -> np.nd
     return origin + h[:, None] * z + rad * np.cos(angle) + np.cross(z, rad) * np.sin(angle)
 
 
+class _Ruled(Surface):
+    """Straight lines between two curves: at (u, v) the point a share v of the way from the first
+    curve at u to the second curve at u, u from 0 to 1 along both (each curve: shares -> points)."""
+    wavy, kind, span = True, "ruled surface", (1.0, 1.0)
+
+    def __init__(self, one, other):
+        self.rails = (one, other)
+        us = np.linspace(0.0, 1.0, 33)
+        sides = [one(us), other(us)]
+        self.corners = np.stack([np.concatenate(sides).min(0), np.concatenate(sides).max(0)])
+        near = CLOSE * (float(np.ptp(self.corners, axis=0).max()) or 1.0)
+        closes = all(float(np.linalg.norm(side[0] - side[-1])) <= near for side in sides)
+        self.period = (1.0 if closes else None, None)
+        self.poles = tuple((1, float(v), side[0].copy()) for v, side in enumerate(sides)
+                           if float(np.linalg.norm(side - side[0], axis=1).max()) <= near)
+        self._grid = None
+
+    def evaluate(self, uv):
+        uv = np.asarray(uv, np.float64)
+        u = np.mod(uv[:, 0], 1.0) if self.period[0] else np.clip(uv[:, 0], 0.0, 1.0)
+        v = np.clip(uv[:, 1:], 0.0, 1.0)
+        return (1.0 - v) * self.rails[0](u) + v * self.rails[1](u)
+
+    def inside(self, uv):
+        uv[:, 1] = np.clip(uv[:, 1], 0.0, 1.0)
+        if not self.period[0]:
+            uv[:, 0] = np.clip(uv[:, 0], 0.0, 1.0)
+        return uv
+
+    def invert(self, p):
+        p = np.asarray(p, np.float64)
+        if self._grid is None:
+            uv = np.stack(np.meshgrid(np.linspace(0.0, 1.0, 129), np.linspace(0.0, 1.0, 9), indexing="ij"), axis=-1).reshape(-1, 2)
+            self._grid = uv, self.evaluate(uv)
+        grid_uv, grid_pts = self._grid
+        best = np.empty(len(p), np.int64)
+        rows = max(1, 2_000_000 // len(grid_uv))
+        for a in range(0, len(p), rows):
+            d = p[a:a + rows, None, :] - grid_pts[None]
+            best[a:a + rows] = np.einsum("ijk,ijk->ij", d, d).argmin(1)
+        return self.foot(p, grid_uv[best], 12, np.array([1 / 128, 1 / 8]))
+
+    def box(self):
+        return self.corners
+
+
 class _Surface:
     """A surface of the file: geom is what the mesher takes; at (when the specification gives the
-    surface parameters) gives the point at (u, v), and domain is (u0, u1, v0, v1), the whole of it."""
-    __slots__ = ("at", "domain", "geom")
+    surface parameters) gives the point at (u, v), and domain is (u0, u1, v0, v1), the whole of it.
+    own: the file's parameters are the ones geom itself goes by."""
+    __slots__ = ("at", "domain", "geom", "own")
 
-    def __init__(self, geom, at=None, domain=None):
-        self.geom, self.at, self.domain = geom, at, domain
+    def __init__(self, geom, at=None, domain=None, own: bool = False):
+        self.geom, self.at, self.domain, self.own = geom, at, domain, own
 
 
 class _Edge:
     """One piece of one face's boundary. After sewing: same is the edge that stands for all that run
-    along it (itself, when it is the first), and turned whether this one runs against that one."""
-    __slots__ = ("a", "b", "curve", "face", "looks", "same", "turned", "va", "vb")
+    along it (itself, when it is the first), and turned whether this one runs against that one.
+    flat: the curves in the face's surface's parameters that the edge runs along, where the file
+    gives them and the face is laid out by them."""
+    __slots__ = ("a", "b", "curve", "face", "flat", "looks", "same", "turned", "va", "vb")
 
     def __init__(self, curve: _Curve, face: int):
         self.curve, self.face = curve, face
@@ -452,15 +544,37 @@ class _Edge:
             raise ValueError("a curve without a shape")
         self.a, self.b = self.looks[0], self.looks[-1]
         self.same, self.turned, self.va, self.vb = None, False, -1, -1
+        self.flat = None
 
 
 class _Face:
-    __slots__ = ("colour", "entity", "inside", "loops", "name", "surface")
+    __slots__ = ("colour", "entity", "flip", "inside", "loops", "loose", "name", "same", "surface")
 
     def __init__(self, surface: _Surface, entity: int, colour, name: str):
         self.surface, self.entity, self.colour, self.name = surface, entity, colour, name
         self.inside = None  # a point of the face, where one is known and needed (on a sphere)
         self.loops: list = []  # each a list of (edge number, whether the loop runs the way the edge does)
+        self.loose: list = []  # corners that are a bound by themselves (the tip of a cone, in a solid with topology)
+        # in a solid with topology: whether the face's loops run with the face on their left as the mesher's
+        # surface looks (else that is found out, where it matters), and whether its triangles are turned over
+        self.same, self.flip = None, False
+
+    def by_parameters(self) -> bool:
+        """Whether the face is laid out by its boundary as the file gives it in the surface's own
+        parameters: on a surface that closes on itself or runs into a point, where the same place on
+        the solid is more than one place in the parameters, and only the file says which is meant."""
+        s = self.surface
+        return s.own and s.at is not None and (any(s.geom.period) or bool(s.geom.poles))
+
+
+class _Body:
+    """The faces of one solid with topology, with its edges and corners as the file numbers them:
+    corner_ids and edge_ids give, for (the list an entry is in, its number there), the number here."""
+    __slots__ = ("corner_ids", "corners", "edge_ids", "edges", "faces", "flats")
+
+    def __init__(self):
+        self.faces, self.edges = [], []
+        self.corners, self.corner_ids, self.edge_ids, self.flats = {}, {}, {}, {}
 
 
 # ---- the reader
@@ -479,6 +593,15 @@ class _Reader:
         self.matrices: dict = {}
         self.sewn: list = []
         self.both = self.differ = 0  # boundaries given both in space and in their surface's parameters; of those, not in one place
+        self.nodes = Budget(MAX_NODES, f"This IGES file places too many parts (over {MAX_NODES:,}); it may be damaged")
+        self.meshing = True
+        self.found = self.count = self.parts = 0  # faces found; meshes and placed subfigures named by number
+        self.corners: dict = {}
+        self.defined: dict = {}  # subfigure definition -> (the nodes of what it holds, its name, its matrix)
+        self.lists: dict = {}    # vertex list -> its points; edge list -> its rows
+        self.agrees: dict = {}
+        self.used = None
+        self.making: set = set()  # surfaces being made (one may be made of another)
 
     # ---- placements
 
@@ -530,8 +653,6 @@ class _Reader:
         else:
             make = getattr(self, f"_curve_{kind}", None)
             if make is None:
-                if kind in (130,):
-                    raise _unread(_called(kind))
                 raise ValueError(f"entity {pointer} is used as a curve and is {_called(kind)}")
             got = make(i, self.file.reals(i))
             got = got if isinstance(got, list) else [got]
@@ -585,11 +706,38 @@ class _Reader:
         if len(v) < 11:
             raise ValueError("a conic arc of fewer than eleven numbers")
         a, b, c, d, e, f, z, x1, y1, x2, y2 = v[:11]
-        big = max(abs(a), abs(c), 1e-300)
-        if abs(b) > 1e-9 * big:
-            raise _unread("a conic arc turned in its plane (not in the standard position)")
+        big = max(abs(a), abs(b), abs(c), 1e-300)
+        turn, shift = np.eye(2), np.zeros(2)
+        central = a * c != 0 and abs(d) <= 1e-9 * big and abs(e) <= 1e-9 * big
+        tipped = (a != 0 and c == 0 and e != 0 and abs(d) <= 1e-9 * abs(e) and abs(f) <= 1e-9 * abs(e)) \
+            or (c != 0 and a == 0 and d != 0 and abs(e) <= 1e-9 * abs(d) and abs(f) <= 1e-9 * abs(d))
+        if abs(b) > 1e-9 * big or not (central or tipped):
+            # Not in the standard position (which the specification asks for, and not every sender keeps
+            # to): the same conic is one in the standard position, turned and shifted in its plane. Its
+            # axes are the directions in which its second-degree part has no mixed term.
+            lam, turn = np.linalg.eigh(np.array([[a, b / 2], [b / 2, c]]))
+            if abs(lam[0]) < abs(lam[1]) * 1e-9:  # (a parabola: its squared term along the first axis)
+                lam, turn = lam[::-1], turn[:, ::-1]
+            if np.linalg.det(turn) < 0:
+                turn = turn * np.array([1.0, -1.0])
+            lin = turn.T @ np.array([d, e])
+            if not abs(lam[0]) > 0:
+                raise _unread("a conic arc that is a straight line")
+            if abs(lam[1]) > 1e-9 * abs(lam[0]):
+                shift = np.array([-lin[0] / (2 * lam[0]), -lin[1] / (2 * lam[1])])
+                a, b, c, d, e, f = lam[0], 0.0, lam[1], 0.0, 0.0, f - lin[0] ** 2 / (4 * lam[0]) - lin[1] ** 2 / (4 * lam[1])
+            elif abs(lin[1]) > 0:
+                shift = np.array([-lin[0] / (2 * lam[0]), -(f - lin[0] ** 2 / (4 * lam[0])) / lin[1]])
+                a, b, c, d, e, f = lam[0], 0.0, 0.0, 0.0, lin[1], 0.0
+            else:
+                raise _unread("a conic arc that is two straight lines")
+            (x1, y1), (x2, y2) = turn.T @ np.array([x1, y1]) - shift, turn.T @ np.array([x2, y2]) - shift
+            big = max(abs(a), abs(c), 1e-300)
+        moved = bool(shift.any()) or not np.array_equal(turn, np.eye(2))
 
         def lift(x, y):
+            if moved:
+                x, y = ((np.stack([x, y], axis=1) + shift) @ turn.T).T
             return np.stack([x, y, np.full(len(x), z)], axis=1)
 
         if a * c > 0:  # an ellipse about the origin: counter-clockwise from its start to its end
@@ -602,7 +750,7 @@ class _Reader:
             elif hi <= lo:
                 hi += TWO_PI
             if abs(p - q) <= 1e-12 * p:
-                centre, x, y = np.array([0.0, 0.0, z]), np.array([1.0, 0.0, 0.0]), np.array([0.0, 1.0, 0.0])
+                centre, x, y = lift(np.zeros(1), np.zeros(1))[0], np.array([*turn[:, 0], 0.0]), np.array([*turn[:, 1], 0.0])
                 return _Curve(lambda t: lift(p * np.cos(t), q * np.sin(t)), lo, hi, "arc", (centre, x, y, p))
             return _Curve(lambda t: lift(p * np.cos(t), q * np.sin(t)), lo, hi, marks=np.linspace(lo, hi, max(9, math.ceil((hi - lo) * 4) + 1)))
         if a * c < 0:  # a hyperbola about the origin: the branch its start is on, from its start to its end
@@ -669,6 +817,35 @@ class _Reader:
         marks = np.concatenate([breaks[j] + (breaks[j + 1] - breaks[j]) * np.arange(4) / 4 for j in range(n)] + [breaks[-1:]])
         return _Curve(f, float(breaks[0]), float(breaks[-1]), marks=marks)
 
+    def _curve_130(self, i: int, v: np.ndarray) -> _Curve:
+        """A curve a distance off another in its plane: at each place the other curve's point, moved
+        along (the plane's normal crossed with the curve's direction there)."""
+        if len(v) < 14:
+            raise ValueError("an offset curve of fewer than fourteen numbers")
+        base = self._curve(int(v[0]))
+        how, by_length = int(v[1]), int(v[4]) == 1
+        if how not in (1, 2):
+            raise _unread("an offset curve whose distance is given by another curve")
+        d1, at1, d2, at2 = (float(x) for x in v[5:9])
+        if how == 2 and at1 == at2:
+            raise ValueError("an offset curve whose distance changes over no length")
+        normal = unit(v[9:12])
+        lo, hi = max(float(v[12]), base.lo), min(float(v[13]), base.hi)
+        if not lo < hi:
+            lo, hi = base.lo, base.hi
+        ts = np.linspace(lo, hi, 513)
+        run = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(base.f(ts), axis=0), axis=1))])
+
+        def f(t):
+            point, slope = base.slope(t)
+            along = slope / np.maximum(np.linalg.norm(slope, axis=1), 1e-300)[:, None]
+            far = np.full(len(t), d1)
+            if how == 2:  # from one distance to another, evenly along the curve's length or along its parameter
+                far = d1 + (d2 - d1) * ((np.interp(t, ts, run) if by_length else t) - at1) / (at2 - at1)
+            return point + far[:, None] * np.cross(normal, along)
+
+        return _Curve(f, lo, hi, marks=np.linspace(lo, hi, 33))
+
     def _curve_126(self, i: int, v: np.ndarray) -> _Curve:
         if len(v) < 6:
             raise ValueError("a B-spline curve without its counts")
@@ -703,10 +880,12 @@ class _Reader:
         kind = self.file.kind[i]
         make = getattr(self, f"_surface_{kind}", None)
         if make is None:
-            if kind in (114, 118, 140, 143, 190, 192, 194, 196, 198):
-                raise _unread(_called(kind))
             raise ValueError(f"entity {pointer} is used as a surface and is {_called(kind)}")
+        if i in self.making:
+            raise ValueError("surfaces made of each other without end")
+        self.making.add(i)
         got = self.surfaces[i] = make(i, self._matrix(i))
+        self.making.discard(i)
         return got
 
     @staticmethod
@@ -751,7 +930,144 @@ class _Reader:
         u0, u1, v0, v1 = max(u0, geom.lo[0]), min(u1, geom.hi[0]), max(v0, geom.lo[1]), min(v1, geom.hi[1])
         if not (u0 < u1 and v0 < v1):
             u0, v0, u1, v1 = (*geom.lo, *geom.hi)
-        return _Surface(geom, geom.evaluate, (u0, u1, v0, v1))
+        return _Surface(geom, geom.evaluate, (u0, u1, v0, v1), own=True)
+
+    # the surfaces of solids with topology: a place (a point, 116), an axis and a direction to
+    # measure angles from (directions, 123), and radii
+
+    def _triple(self, pointer: int, kind: int, placement, direction: bool) -> np.ndarray:
+        i = self.file.at(pointer)
+        if self.file.kind[i] != kind:
+            raise ValueError(f"entity {pointer} is used as {_ENTITIES[kind]} and is {_called(self.file.kind[i])}")
+        v = self.file.reals(i)
+        if len(v) < 3:
+            raise ValueError(f"{_ENTITIES[kind]} of fewer than three numbers")
+        p = v[:3].copy()
+        for move in (self._matrix(i), placement):
+            if move is not None:
+                p = move[0] @ p if direction else move[0] @ p + move[1]
+        return p
+
+    def _frame(self, i: int, placement, place: int, axis: int | None, ref: int | None):
+        """(origin, x, y, z) of an analytic surface: fields place, axis and ref of entity i point to its
+        place, its axis and (when the surface is written with its parameters) where its angles start."""
+        f = self.file.fields(i)
+        if len(f) <= max(place, axis or 0):
+            raise ValueError(f"{_ENTITIES[self.file.kind[i]]} with fewer fields than it needs")
+        z = self._triple(_int(f[axis]), 123, placement, True) if axis is not None and _int(f[axis]) else None
+        x = self._triple(_int(f[ref]), 123, placement, True) if ref is not None and len(f) > ref and _int(f[ref]) else None
+        return frame(self._triple(_int(f[place]), 116, placement, False), z, x), f
+
+    def _surface_190(self, i: int, placement) -> _Surface:
+        return _Surface(Plane(self._frame(i, placement, 0, 1, 2)[0]))
+
+    def _surface_192(self, i: int, placement) -> _Surface:
+        axes, f = self._frame(i, placement, 0, 1, 3)
+        return _Surface(Cylinder(axes, _real(f[2]) if len(f) > 2 else 0.0))
+
+    def _surface_194(self, i: int, placement) -> _Surface:
+        axes, f = self._frame(i, placement, 0, 1, 4)
+        if len(f) < 4:
+            raise ValueError("a conical surface of fewer than four fields")
+        return _Surface(Cone(axes, _real(f[2]), math.radians(_real(f[3]))))
+
+    def _surface_196(self, i: int, placement) -> _Surface:
+        axes, f = self._frame(i, placement, 0, 2 if len(self.file.fields(i)) > 2 else None, 3)
+        return _Surface(Sphere(axes, _real(f[1]) if len(f) > 1 else 0.0))
+
+    def _surface_198(self, i: int, placement) -> _Surface:
+        axes, f = self._frame(i, placement, 0, 1, 4)
+        if len(f) < 4:
+            raise ValueError("a toroidal surface of fewer than four fields")
+        return _Surface(Torus(axes, _real(f[2]), _real(f[3])))
+
+    def _surface_118(self, i: int, placement) -> _Surface:
+        f = self.file.fields(i)
+        if len(f) < 3:
+            raise ValueError("a ruled surface of fewer than three fields")
+        by_length = self.file.form[i] == 0
+        rails, straight = [], []
+        for n in (0, 1):
+            pointer = _int(f[n])
+            if self.file.kind[self.file.at(pointer)] == 116:  # (a rail may be one point: the lines all end there)
+                end = self._triple(pointer, 116, placement, False)
+                rails.append(lambda u, p=end: np.tile(p, (len(u), 1)))
+                continue
+            pieces = self._pieces(pointer)
+            if len(pieces) > MAX_SWEPT:
+                raise _unread(f"a ruled surface between curves of {len(pieces):,} pieces")
+            c = self._curve(pointer)
+            if len(pieces) == 1 and c.kind == "line":
+                straight.append(self._placed(placement, c.ends()))
+            if by_length and c.kind not in ("line", "arc"):  # points at equal shares of the curves' lengths are joined
+                ts = np.linspace(c.lo, c.hi, 513)
+                run = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(c.f(ts), axis=0), axis=1))])
+                if run[-1] > 0:
+                    rails.append(lambda u, c=c, ts=ts, run=run / run[-1]: self._placed(placement, c.f(np.interp(u, run, ts))))
+                    continue
+            rails.append(lambda u, c=c: self._placed(placement, c.f(c.lo + u * (c.hi - c.lo))))
+        if _int(f[2]) == 1:  # the first curve's start is joined to the second's end
+            rails[1] = lambda u, rail=rails[1]: rail(1.0 - u)
+            straight[1:] = [ends[::-1] for ends in straight[1:]]
+        geom = _Ruled(*rails)
+        if len(straight) == 2:  # between two straight lines in one plane: a plane
+            (a, b), (c, d) = straight
+            normal = np.cross(b - a, d - a) if float(np.linalg.norm(b - a)) > 0 else np.cross(c - a, d - a)
+            size = float(np.linalg.norm(np.ptp(np.stack([a, b, c, d]), axis=0)))
+            if float(np.linalg.norm(normal)) > 1e-12 * size * size:
+                normal = normal / np.linalg.norm(normal)
+                if max(abs(float((p - a) @ normal)) for p in (b, c, d)) <= 1e-9 * size:
+                    return _Surface(Plane(frame(a, normal)), geom.evaluate, (0.0, 1.0, 0.0, 1.0))
+        return _Surface(geom, geom.evaluate, (0.0, 1.0, 0.0, 1.0), own=True)
+
+    def _surface_140(self, i: int, placement) -> _Surface:
+        f = self.file.fields(i)
+        if len(f) < 5:
+            raise ValueError("an offset surface of fewer than five fields")
+        if placement is not None:
+            raise _unread("an offset surface placed by a matrix of its own")
+        base = self._surface(_int(f[4]))
+        g = base.geom
+        # the side the distance is measured to: the one the file's arrow points to, at the middle of the surface
+        if base.at is not None and base.domain is not None:
+            u0, u1, v0, v1 = base.domain
+            middle = base.at(np.array([[(u0 + u1) / 2, (v0 + v1) / 2]]))
+        else:
+            middle = g.evaluate(np.zeros((1, 2)))
+        arrow = np.array([_real(f[0]), _real(f[1]), _real(f[2])])
+        distance = _real(f[3]) * (-1.0 if float(g.point_normal(g.invert(middle))[1][0] @ arrow) < 0 else 1.0)
+        geom = Offset(g, distance)
+        return _Surface(geom, geom.evaluate, base.domain, own=True) if base.own else _Surface(geom)
+
+    def _surface_114(self, i: int, placement) -> _Surface:
+        """A grid of patches, each a polynomial of degree three both ways: the same surface as a
+        B-spline surface of degree three whose knots are the grid's lines, three times each. The
+        sixteen numbers of a coordinate are taken with the power of the first parameter going up
+        fastest; no file from another program has checked that order."""
+        v = self.file.reals(i)
+        if len(v) < 4:
+            raise ValueError("a parametric spline surface without its counts")
+        m, n = int(v[2]), int(v[3])
+        if m < 1 or n < 1 or m * n > MAX_PATCHES or len(v) < 6 + m + n + 48 * ((m - 1) * (n + 1) + n):
+            raise ValueError("a parametric spline surface with fewer patches than it counts")
+        tu, tv = v[4:5 + m].copy(), v[5 + m:6 + m + n].copy()
+        if (np.diff(tu) <= 0).any() or (np.diff(tv) <= 0).any():
+            raise ValueError("a parametric spline surface whose patches are out of order")
+        at = 6 + m + n
+        to_bezier = np.array([[1.0, 0.0, 0.0, 0.0], [1.0, 1 / 3, 0.0, 0.0], [1.0, 2 / 3, 1 / 3, 0.0], [1.0, 1.0, 1.0, 1.0]])
+        net = np.zeros((3 * m + 1, 3 * n + 1, 3))
+        for a in range(m):
+            wide = (tu[a + 1] - tu[a]) ** np.arange(4)
+            for b in range(n):
+                tall = (tv[b + 1] - tv[b]) ** np.arange(4)
+                start = at + 48 * (a * (n + 1) + b)
+                c = v[start:start + 48].reshape(3, 4, 4)  # coordinate, power of the second parameter, power of the first
+                for axis in range(3):
+                    net[3 * a:3 * a + 4, 3 * b:3 * b + 4, axis] = to_bezier @ (c[axis].T * wide[:, None] * tall[None]) @ to_bezier.T
+        ku = np.concatenate([[tu[0]], np.repeat(tu, 3), [tu[-1]]])
+        kv = np.concatenate([[tv[0]], np.repeat(tv, 3), [tv[-1]]])
+        geom = BSplineSurface(3, 3, self._placed(placement, net.reshape(-1, 3)).reshape(net.shape), ku, kv)
+        return _Surface(geom, geom.evaluate, (float(tu[0]), float(tu[-1]), float(tv[0]), float(tv[-1])), own=True)
 
     def _swept(self, pointer: int, placement) -> _Curve:
         pieces = len(self._pieces(pointer))
@@ -890,7 +1206,42 @@ class _Reader:
             self.differ += not (same and in_space and in_surface)
             if (prefer == 1 and (in_surface or not in_space)) or (prefer != 1 and not in_space and in_surface):
                 groups = lifted
-        self._loop(face, number, lifted if groups is None else groups, edges)
+        if groups is None:
+            groups = lifted
+        # where the face is laid out by its surface's parameters: the curve there that each piece runs along
+        flats = None
+        if lifted is not None and face.by_parameters():
+            members = self._groups(flat)
+            flats = [[[c] for c in group] for group in members] if groups is lifted else self._paired(groups, lifted, members)
+        self._loop(face, number, groups, edges, flats)
+
+    def _paired(self, groups: list, lifted: list, flats: list):
+        """For each member of a boundary given in space, the member of its other form (the one in the
+        surface's parameters) that runs along it: a file writes the two member for member. None for
+        the whole boundary when it is not so written (another count of members with length, or a
+        member whose ends are somewhere else than its partner's)."""
+        looks = self._looks(groups)
+        if not np.isfinite(looks).all():
+            return None
+        size = float(np.linalg.norm(np.ptp(looks, axis=0)))
+        reach, tiny = NOWHERE_NEAR * size, CLOSE * size
+
+        def long(group):
+            pts = self._looks([group])
+            return bool(np.isfinite(pts).all()) and float(np.linalg.norm(pts - pts[0], axis=1).max()) > tiny
+
+        solid = [k for k, group in enumerate(groups) if group and long(group)]
+        flat = [k for k, group in enumerate(lifted) if group and long(group)]
+        if len(solid) != len(flat):
+            return None
+        out: list = [None] * len(groups)
+        for k, j in zip(solid, flat):
+            a, b = groups[k][0].ends()[0], groups[k][-1].ends()[1]
+            c, d = lifted[j][0].ends()[0], lifted[j][-1].ends()[1]
+            if min(max(_gap(a, c), _gap(b, d)), max(_gap(a, d), _gap(b, c))) > reach:
+                return None
+            out[k] = [flats[j]] * len(groups[k])
+        return out
 
     def _within(self, surface: _Surface, pointer: int):
         """A point of the face whose outer boundary this is, from the boundary as it runs in the surface's
@@ -985,9 +1336,15 @@ class _Reader:
             at += count
         return groups
 
-    def _loop(self, face: _Face, number: int, groups: list, edges: list) -> None:
+    def _loop(self, face: _Face, number: int, groups: list, edges: list, flats=None) -> None:
+        """flats: for each piece of each group the curves in the surface's parameters it runs along,
+        when the face is laid out by those."""
         loop, end = [], None
         made = [[_Edge(c, number) for c in group] for group in groups if group]
+        if flats is not None:
+            for row, known in zip(made, [f for f, group in zip(flats, groups) if group]):
+                for e, flat in zip(row, known or ()):
+                    e.flat = flat
         for k, group in enumerate(made):
             # Each member runs on from where the one before it ends. A member written the other way round
             # is turned, all its pieces with it: only when that is clearly nearer, so that one which
@@ -1013,11 +1370,12 @@ class _Reader:
         if len(f) < 4:
             raise ValueError("a trimmed surface of fewer than four fields")
         self.placed.spend()
+        self.found += 1
         inner = _int(f[2])
         if inner < 0 or inner > len(f) - 4:
             raise ValueError("a trimmed surface that lists more boundaries than it has")
         surface = self._surface(_int(f[0]))
-        face = _Face(surface, i, self.file.colour[i], self.file.label[i])
+        face = _Face(surface, i, self.file.colour[i], self._named(i, 4 + inner, f))
         outer = _int(f[3])
         if _int(f[1]) and outer:
             self._boundary(face, len(faces), outer, edges)
@@ -1036,15 +1394,19 @@ class _Reader:
         u0, u1, v0, v1 = surface.domain
         at = surface.at
         corners = [(u0, v0), (u1, v0), (u1, v1), (u0, v1)]
-        pieces = []
+        pieces, flats = [], []
         for k in range(4):
             a, b = np.array(corners[k]), np.array(corners[(k + 1) % 4])
 
             def side(t, a=a, b=b):
                 return at(a + t[:, None] * (b - a))
 
+            def straight(t, a=a, b=b):
+                return a + t[:, None] * (b - a)
+
             pieces.append(_Curve(side, 0.0, 1.0, marks=np.linspace(0.0, 1.0, 17)))
-        self._loop(face, number, [pieces], edges)
+            flats.append([_Curve(straight, 0.0, 1.0, "line", (a, b))])
+        self._loop(face, number, [pieces], edges, [flats] if face.by_parameters() else None)
 
     # ---- closing loose faces: which boundary pieces are one edge
 
@@ -1087,11 +1449,6 @@ class _Reader:
         self.corners = {}
         for n, c in enumerate(corner):
             self.corners.setdefault(c, ends[n])
-        # edges between the same two corners that run along the same path
-        between: dict = {}
-        for k in live:
-            e = edges[k]
-            between.setdefault((min(e.va, e.vb), max(e.va, e.vb)), []).append(k)
         group = list(range(len(faces)))  # which faces hang together
 
         def find(x):
@@ -1104,59 +1461,131 @@ class _Reader:
             edges[j].same, edges[j].turned = k, against != edges[k].turned
             group[find(edges[j].face)] = find(edges[k].face)
 
-        crowded = []
-        for members in between.values():
-            alike: list = []  # (the edges that run along one path, whether each runs against the first)
-            for k in members:
+        def match(which) -> None:
+            """Of these edges, those between the same two corners that run along the same path are one edge."""
+            between: dict = {}
+            for k in which:
+                e = edges[k]
+                between.setdefault((min(e.va, e.vb), max(e.va, e.vb)), []).append(k)
+            crowded = []
+            for members in between.values():
+                alike: list = []  # (the edges that run along one path, whether each runs against the first)
+                for k in members:
+                    for path in alike:
+                        way = _along(edges[path[0][0]], edges[k], tol)
+                        if way is not None:
+                            path.append((k, way < 0))
+                            break
+                    else:
+                        alike.append([(k, False)])
                 for path in alike:
-                    way = _along(edges[path[0][0]], edges[k], tol)
-                    if way is not None:
-                        path.append((k, way < 0))
-                        break
-                else:
-                    alike.append([(k, False)])
-            for path in alike:
-                if len(path) == 2:
-                    pair(path[0][0], path[1][0], path[1][1])
-                elif len(path) > 2:
-                    crowded.append(path)
-        # More than two along one path (two solids that touch there, a sheet standing on an edge): two
-        # of them are one edge when they are of one face (a seam) or of faces that hang together
-        # already; then a face that hangs on nothing yet goes to one that does; then whatever is left.
-        sizes: dict = {}
-        for path in crowded:
-            for x in range(len(faces)):
-                sizes[find(x)] = sizes.get(find(x), 0) + 1
-            left = list(path)
-
-            def rank(p, q):
-                fp, fq = find(edges[p[0]].face), find(edges[q[0]].face)
-                if fp == fq:
-                    return 0
-                lone = (sizes.get(fp, 1) == 1) + (sizes.get(fq, 1) == 1)
-                return {1: 1, 0: 2, 2: 3}[lone]
-
-            while len(left) > 1:
-                best = min(((rank(p, q), a, b) for a, p in enumerate(left) for b, q in enumerate(left) if a < b))
-                _, a, b = best
-                p, q = left[a], left[b]
-                edges[q[0]].same, edges[q[0]].turned = p[0], (p[1] != q[1]) != edges[p[0]].turned
-                group[find(edges[q[0]].face)] = find(edges[p[0]].face)
-                left = [m for n, m in enumerate(left) if n not in (a, b)]
-                sizes.clear()
+                    if len(path) == 2:
+                        pair(path[0][0], path[1][0], path[1][1])
+                    elif len(path) > 2:
+                        crowded.append(path)
+            # More than two along one path (two solids that touch there, a sheet standing on an edge): two
+            # of them are one edge when they are of one face (a seam) or of faces that hang together
+            # already; then a face that hangs on nothing yet goes to one that does; then whatever is left.
+            sizes: dict = {}
+            for path in crowded:
                 for x in range(len(faces)):
                     sizes[find(x)] = sizes.get(find(x), 0) + 1
+                left = list(path)
+
+                def rank(p, q):
+                    fp, fq = find(edges[p[0]].face), find(edges[q[0]].face)
+                    if fp == fq:
+                        return 0
+                    lone = (sizes.get(fp, 1) == 1) + (sizes.get(fq, 1) == 1)
+                    return {1: 1, 0: 2, 2: 3}[lone]
+
+                while len(left) > 1:
+                    best = min(((rank(p, q), a, b) for a, p in enumerate(left) for b, q in enumerate(left) if a < b))
+                    _, a, b = best
+                    p, q = left[a], left[b]
+                    edges[q[0]].same, edges[q[0]].turned = p[0], (p[1] != q[1]) != edges[p[0]].turned
+                    group[find(edges[q[0]].face)] = find(edges[p[0]].face)
+                    left = [m for n, m in enumerate(left) if n not in (a, b)]
+                    sizes.clear()
+                    for x in range(len(faces)):
+                        sizes[find(x)] = sizes.get(find(x), 0) + 1
+
+        match(live)
+        # An edge that found no partner may run along two or more edges of the face next door, which
+        # has it in pieces: it is cut at every corner of another free edge that lies on it (within the
+        # same tolerance, never more), and the pieces look for their partners again.
+        stands = {edges[k].same for k in live if edges[k].same is not None}
+        free = [k for k in live if edges[k].same is None and k not in stands]
+        if len(free) > 1:
+            pieces = self._cut(faces, edges, free, tol)
+            if pieces:
+                gone = set(pieces)
+                match([k for k in free if k not in gone] + [j for made in pieces.values() for j in made])
         together: dict = {}
         for x in range(len(faces)):
             together.setdefault(find(x), []).append(x)
         return list(together.values()), tol
 
+    def _cut(self, faces: list, edges: list, free: list, tol: float) -> dict:
+        """Cuts each of the free edges at the corners of the other free edges that lie on it, between
+        its ends: {edge: its pieces, in the order they run}. The loops then hold the pieces."""
+        ids = sorted({c for k in free for c in (edges[k].va, edges[k].vb)})
+        where = np.array([self.corners[c] for c in ids])
+        order = np.argsort(where[:, 0], kind="stable")
+        xs = where[order, 0]
+        work, out = MAX_CUT_WORK, {}
+        for k in free:
+            e = edges[k]
+            c = e.curve
+            box = c.f(np.linspace(c.lo, c.hi, 33))
+            margin = tol if c.kind == "line" else tol + float(np.linalg.norm(np.diff(box, axis=0), axis=1).max())
+            lo, hi = box.min(0) - margin, box.max(0) + margin
+            near = order[np.searchsorted(xs, lo[0]):np.searchsorted(xs, hi[0], side="right")]
+            work -= len(near)
+            if work < 0:
+                break  # (a file of very many loose edges: the rest stay as they are)
+            near = near[((where[near] >= lo) & (where[near] <= hi)).all(axis=1)]
+            near = np.array([n for n in near.tolist() if ids[n] not in (e.va, e.vb)], np.int64)
+            if not len(near):
+                continue
+            pts = where[near]
+            if c.kind == "line":
+                step = e.b - e.a
+                t = c.lo + (c.hi - c.lo) * np.clip((pts - e.a) @ step / float(step @ step), 0.0, 1.0)
+            else:
+                t = nearest_param(c.f, c.lo, c.hi, pts)
+            on = (np.linalg.norm(c.f(t) - pts, axis=1) <= tol) & (np.linalg.norm(pts - e.a, axis=1) > tol) \
+                & (np.linalg.norm(pts - e.b, axis=1) > tol)
+            if not on.any():
+                continue
+            stops = [(c.lo, e.va), *sorted((float(t[i]), ids[near[i]]) for i in np.flatnonzero(on)), (c.hi, e.vb)]
+            if any(not b[0] > a[0] for a, b in itertools.pairwise(stops)):
+                continue
+            made = []
+            for (t0, v0), (t1, v1) in itertools.pairwise(stops):
+                piece = _Edge(c.part(t0, t1), e.face)
+                piece.va, piece.vb, piece.flat = v0, v1, e.flat
+                made.append(len(edges))
+                edges.append(piece)
+            out[k] = made
+        if out:
+            for face in faces:
+                face.loops = [[use for k, forward in loop
+                               for use in ([(j, forward) for j in (out[k] if forward else out[k][::-1])] if k in out else [(k, forward)])]
+                              for loop in face.loops]
+        return out
+
     # ---- one mesh: faces that hang together
 
-    def _mesh(self, faces: list, edges: list, members: list, q: Quality):
+    def _mesh(self, faces: list, edges: list, members: list, q: Quality, flat_uses=None):
+        """(positions, triangles, the face each triangle is of): the triangles of every face wound the way
+        its surface looks, or the other way where the face says so. flat_uses: {(face, edge, whether
+        the loop runs the way the edge does): the curves in the face's surface's parameters}, where a
+        file gives them for each use of an edge."""
         mesher = Mesher(q, self.budget, MAX_TRIANGLES, "IGES")
         corners: dict = {}
         cut: dict = {}
+        flat_uses = flat_uses or {}
 
         def corner(c):
             got = corners.get(c)
@@ -1176,7 +1605,7 @@ class _Reader:
 
         for number in members:
             face = faces[number]
-            segs = []
+            segs, flats = [], []
             for loop in face.loops:
                 seg = []
                 for k, forward in loop:
@@ -1187,10 +1616,167 @@ class _Reader:
                     seg.append((gids, pts))
                 if seg:
                     segs.append(seg)
+                    flats.append([flat_uses.get((number, k, forward), edges[k].flat) for k, forward in loop])
             mesher.tag = number
-            mesher.face(face.surface.geom, False, segs, (), self._side(face, segs))
+            rings = self._rings(face, segs, flats, q) if face.by_parameters() else None
+            if rings is None:
+                same = self._side(face, segs) if face.same is None else face.same
+                mesher.face(face.surface.geom, face.flip, segs, [corner(c) for c in face.loose], same)
+            else:
+                geom = face.surface.geom
+                chart = _Flat(geom, np.concatenate([uv for uv, _, _ in rings]))
+                mesher._outline(geom, chart, face.flip, [(chart.to_xy(uv), gids, pts) for uv, gids, pts in rings])
         positions, tri = mesher.finish()
-        return positions, _facing(positions, tri, mesher.owners), mesher.owners
+        return _without_flaps(positions, tri, mesher.owners)
+
+    def _rings(self, face: _Face, segs: list, flats: list, q: Quality):
+        """The loops of a face laid out in its surface's own parameters, from the boundary as the file
+        gives it there: for each loop (parameters, point numbers, positions), the outer one first. None
+        when the file doesn't give every piece so, or gives it somewhere else than the points are.
+
+        The points themselves are the ones every face along an edge shares, cut from the curves in
+        space; each takes the parameters of the place nearest to it on its piece's curve in the
+        parameters, which is a search along one curve, with nothing to choose between. Where one
+        piece ends and the next starts at the same place on the solid but not in the parameters, the
+        surface runs into a point there (the tip of a cone, the pole of a sphere), and that point's
+        own edge, which files leave out, is put between them."""
+        surface = face.surface
+        at, g = surface.at, surface.geom
+        span = np.array(g.span, np.float64)
+        every = np.concatenate([pts for seg in segs for _, pts in seg])
+        size = float(np.linalg.norm(np.ptp(every, axis=0)))
+        reach = NOWHERE_NEAR * size
+        rings = []
+
+        def wide(ring):  # how many times round the surface the ring is wide, at most
+            return max((float(np.ptp(ring[0][:, c])) / p for c, p in enumerate(g.period) if p), default=0.0)
+
+        for seg, known in zip(segs, flats):
+            laid = []
+            for (_, pts), flat in zip(seg, known):
+                uv = None if flat is None else _dropped(at, flat, pts, reach, AGREE * size)
+                if uv is None:
+                    return None
+                # The file's curve says which of the places in the parameters a point is at; where exactly,
+                # the surface says itself (a file's curves in the parameters may be a little out): the
+                # nearest place of the surface to the point, looked for from there and not far from it.
+                nearer = g.foot(pts, uv, 8, 0.02 * span)
+                better = (np.linalg.norm(at(nearer) - pts, axis=1) < np.linalg.norm(at(uv) - pts, axis=1)) \
+                    & (np.abs(nearer - uv) <= NOWHERE_NEAR * span).all(axis=1)
+                uv[better] = nearer[better]
+                laid.append(uv)
+            # where the surface runs into a point, the parameter that goes round the point means nothing
+            # there: an edge that ends at the point takes the one its next point has
+            for (_, pts), uv in zip(seg, laid):
+                for end, beside in ((0, 1), (len(pts) - 1, len(pts) - 2)):
+                    for fixed, value, point in g.poles:
+                        if _gap(pts[end], point) <= CLOSE * size:
+                            uv[end, fixed], uv[end, 1 - fixed] = value, uv[beside, 1 - fixed]
+            ring = self._ring(surface, seg, laid, q, size)
+            if ring is None:
+                return None
+            if wide(ring) > 1 + 1e-6:
+                # Wider than once round the surface: it would lie over itself. A file may walk the line
+                # where the parameters begin and end on the wrong one of its two sides (see _refold);
+                # the way round that is the narrower is taken, and it must fit once round (but for
+                # what the file's curves in the parameters are out by).
+                again = self._refold(seg, laid, NOWHERE_NEAR * span)
+                other = None if again is None else self._ring(surface, seg, again, q, size)
+                if other is not None and wide(other) < wide(ring) - 1e-6:
+                    ring = other
+                if wide(ring) > 1 + NOWHERE_NEAR:
+                    return None
+            if len(ring[0]) >= 3:
+                rings.append(ring)
+        if not rings:
+            return None
+        for uv, _, pts in rings:
+            if not np.isfinite(uv).all() or float(np.linalg.norm(at(uv) - pts, axis=1).max()) > reach:
+                return None
+        rings.sort(key=lambda ring: -abs(_area(ring[0])))
+        return rings
+
+    def _ring(self, surface: _Surface, seg: list, laid: list, q: Quality, size: float):
+        """One loop as (parameters, point numbers, positions) from its edges' points and their
+        parameters; None when it is not once round in the parameters. Where an edge starts at the
+        place the one before it ends at, but somewhere else in the parameters, and all the way
+        between the two the surface is that one place, the edge of that point is put in."""
+        at = surface.at
+        span = np.array(surface.geom.span, np.float64)
+        uvs, numbers, places = [], [], []
+        for n, ((gids, pts), uv) in enumerate(zip(seg, laid)):
+            before = laid[n - 1][-1]
+            jump = uv[0] - before
+            if (np.abs(jump) > 1e-9 * span).any():
+                line = before + np.linspace(0.0, 1.0, 17)[:, None] * jump
+                if float(np.linalg.norm(at(line) - pts[0], axis=1).max()) <= CLOSE * size:
+                    steps = self._fan(surface, line, pts[0], q)
+                    run = before + (np.arange(steps) / steps)[:, None] * jump
+                    uvs.append(run)
+                    numbers.append(np.full(len(run), gids[0], np.int64))
+                    places.append(np.tile(pts[0], (len(run), 1)))
+                elif (np.abs(jump) > NOWHERE_NEAR * span).any():
+                    return None  # (not once round in the parameters: no outline of a face)
+            uvs.append(uv[:-1])
+            numbers.append(gids[:-1])
+            places.append(pts[:-1])
+        return np.concatenate(uvs), np.concatenate(numbers), np.concatenate(places)
+
+    @staticmethod
+    def _refold(seg: list, laid: list, near: np.ndarray):
+        """The parameters of a loop's edges, laid out again so that the loop is no wider than once round
+        its surface; None when that can't be done.
+
+        A face that reaches all the way round a closed surface is cut open along the line where the
+        parameters begin and end: its loop walks that line twice, there and back, once on each side
+        of the parameters. Between the two walks lies one whole turn of the surface, and the rest of
+        the loop either notches that turn or, when a file walks each side where the other belongs,
+        bulges out of it on both sides, over places the turn holds already. The second is turned into
+        the first: every walk of the line takes the place of its other walk, and every other edge
+        moves with the walk it runs on from or on to."""
+        count = len(seg)
+        partner: dict = {}
+        for i in range(count):
+            for j in range(i + 1, count):
+                a, b = seg[i][0], seg[j][0]
+                if i not in partner and j not in partner and len(a) == len(b) and len(a) > 1 and (a == b[::-1]).all():
+                    partner[i], partner[j] = j, i
+        if not partner:
+            return None
+        shift: list = [None] * count
+        for i, j in partner.items():
+            shift[i] = laid[j][-1] - laid[i][0]
+        joined = [bool((np.abs(laid[k][0] - laid[k - 1][-1]) <= near).all()) for k in range(count)]
+        for _ in range(count):
+            for k in range(count):
+                if joined[k]:
+                    a, b = shift[k - 1], shift[k]
+                    if a is None and b is not None:
+                        shift[k - 1] = b
+                    elif b is None and a is not None:
+                        shift[k] = a
+                    elif a is not None and b is not None and (np.abs(a - b) > near).any():
+                        return None
+        return [uv if s is None else uv + s for uv, s in zip(laid, shift)]
+
+    @staticmethod
+    def _fan(surface: _Surface, line: np.ndarray, tip: np.ndarray, q: Quality) -> int:
+        """How many steps the edge of a point of a surface gets (line: where it runs in the parameters,
+        all of it one place, tip): as many as the level asks for the angle the surface turns through
+        around that point, seen a little way off it."""
+        u0, u1, v0, v1 = surface.domain
+        middle = np.array([(u0 + u1) / 2, (v0 + v1) / 2])
+        across = np.abs(line[-1] - line[0])
+        c = 0 if across[0] >= across[1] else 1  # (the parameter the line runs along; off it by the other)
+        off = np.zeros(2)
+        off[1 - c] = 1e-3 * (surface.domain[3 - 2 * c] - surface.domain[2 - 2 * c]) * (1.0 if middle[1 - c] >= line[0, 1 - c] else -1.0)
+        away = surface.at(line + off) - tip
+        far = np.linalg.norm(away, axis=1)
+        if not (far > 0).all() or not np.isfinite(away).all():
+            return max(q.steps, 3)
+        away = away / far[:, None]
+        turned = float(np.arccos(np.clip(np.einsum("ij,ij->i", away[:-1], away[1:]), -1.0, 1.0)).sum())
+        return max(math.ceil(turned / q.turn - 1e-9), 1)
 
     @staticmethod
     def _side(face: _Face, segs: list) -> bool:
@@ -1228,51 +1814,401 @@ class _Reader:
 
     def scene(self, mesh: bool = True) -> Scene:
         file = self.file
+        self.meshing = mesh
+        root = Node("IGES", _UP @ np.diag([0.001 * self.unit, 0.001 * self.unit, 0.001 * self.unit, 1.0]))
+        root.children = self._content([i for i in range(file.count) if self._shown(i)], True, frozenset())
+        if not self.found or (mesh and not root.children):
+            raise MeshportError("This IGES file has no surfaces in it")
+        return Scene([root])
+
+    def _content(self, members: list, top: bool, above: frozenset) -> list:
+        """The nodes of what a list of entities holds (all that is shown by itself, or the entities of
+        one subfigure definition): a mesh for each solid with topology and each shell, a mesh for each
+        lot of loose faces that hang together, and a node for each placed subfigure."""
+        file = self.file
         faces: list = []
         edges: list = []
-        for i in range(file.count):
+        later = []
+        for i in members:
             kind = file.kind[i]
             if kind not in _FACES and kind not in _ALONE:
                 continue  # (curves, points and notes by themselves are left out, as a STEP file's wires are)
-            if not self._shown(i) or (kind == 108 and file.form[i] == 0):
+            if (kind == 108 and file.form[i] == 0) or not (top or self._drawn(i)):
                 continue
             if kind == 144:
                 self._trimmed(i, faces, edges)
+            elif kind == 143:
+                self._bounded(i, faces, edges)
             elif kind in _FACES:
-                raise _unread(_called(kind))
-            else:
-                raise _unread(f"{_called(kind)} that stands by itself, not as the surface of a trimmed one")
-        if not faces:
-            raise MeshportError("This IGES file has no surfaces in it")
+                later.append(i)
+            elif top or i not in self._surfaces_used():
+                raise _unread(f"{_called(kind)} that stands by itself, not as the surface of a face")
+        nodes = self._sewn(faces, edges) if faces else []
+        for i in later:
+            node = self._instance(i, above) if file.kind[i] == 408 else self._body(i)
+            if node is not None:
+                nodes.append(node)
+        return nodes
+
+    def _drawn(self, i: int) -> bool:
+        """Whether an entity of a subfigure definition is drawn with it: not blanked, and geometry."""
+        s = self.file.status[i]
+        return s[0:2] == "00" and s[4:6] == "00"
+
+    def _surfaces_used(self) -> set:
+        """The surfaces of the file that some face lies on."""
+        if self.used is None:
+            file = self.file
+            self.used = set()
+            for i in range(file.count):
+                where = {144: 0, 510: 0, 143: 1}.get(file.kind[i])
+                if where is not None:
+                    try:
+                        self.used.add(file.at(_int(file.fields(i)[where])))
+                    except DAMAGED:
+                        pass
+        return self.used
+
+    def _named(self, i: int, fixed: int, fields=None) -> str:
+        """The name of an entity: its name property (406 form 15) where it has one, else its label in
+        the directory. fixed: how many parameters its type has before the two lists of pointers that
+        any entity may end with (the second of them holds the properties)."""
+        file = self.file
+        try:
+            f = file.fields(i) if fields is None else fields
+            if len(f) > fixed + 1:
+                at = fixed + 1 + _int(f[fixed])
+                for p in f[at + 1:at + 1 + _int(f[at])] if at < len(f) else ():
+                    j = file.at(_int(p))
+                    if file.kind[j] == 406 and file.form[j] == 15:
+                        g = file.fields(j)
+                        if len(g) > 1 and str(g[1]).strip():
+                            return str(g[1]).strip()
+        except DAMAGED:
+            pass
+        return file.label[i]
+
+    def _numbered(self, closed: bool) -> str:
+        self.count += 1
+        return f"solid {self.count}" if closed else f"surface {self.count}"
+
+    def _made(self, name: str, faces: list, edges: list, members: list, used, flat_uses=None, shells=None):
+        """The node of one mesh: the faces numbered in members, made into triangles as fine as the size
+        of the mesh itself asks. shells: for a solid with topology (its faces, whether it is a void)
+        for each of its shells; else the faces are turned to agree with each other."""
+        looks = np.concatenate([edges[k].looks for k in used]) if used else np.zeros((0, 3))
+        if not len(looks):
+            looks = np.concatenate([faces[n].surface.geom.box() for n in members])
+        own = float(np.linalg.norm(np.ptp(looks, axis=0))) if len(looks) else 0.0
+        if not (own > 0 and math.isfinite(own)):
+            raise MeshportError("This IGES file has surfaces without size")
+        positions, tri, owners = self._mesh(faces, edges, members, Quality(own * self.gap, self.steps, own / 5000), flat_uses)
+        if not np.isfinite(positions).all():
+            raise ValueError("points without a place")
+        if not len(tri):
+            return None
+        if shells is None:
+            tri = _facing(positions, tri, owners)
+        else:
+            # A closed shell is turned to face out of what it encloses, a void's the other way: for a solid
+            # that is all its flags can say. A shell left open faces the way its flags say.
+            tri = tri.copy()
+            for part, void in shells:
+                rows = np.isin(owners, part)
+                if rows.any() and _closed(tri[rows]):
+                    turned = _facing(positions, tri[rows], owners[rows])
+                    tri[rows] = turned[:, ::-1] if void else turned
+        made = Mesh(name, positions, np.full(len(tri), 3, np.int64), tri.ravel().astype(np.int64))
+        node = Node(name, np.eye(4), made)
+        self._paint(node, faces, owners)
+        return node
+
+    def _sewn(self, faces: list, edges: list) -> list:
+        """The nodes of loose faces: a mesh for each lot of them that hang together by shared edges."""
         groups, tol = self._sew(faces, edges)
-        root = Node("IGES", _UP @ np.diag([0.001 * self.unit, 0.001 * self.unit, 0.001 * self.unit, 1.0]))
-        for count, members in enumerate(groups, 1):
+        nodes = []
+        for members in groups:
             used = {k for n in members for loop in faces[n].loops for k, _ in loop}
             shared = {edges[k].same for k in used if edges[k].same is not None}
             free = sum(1 for k in used if edges[k].same is None and k not in shared)
-            name = f"solid {count}" if not free else f"surface {count}"
+            names = {faces[n].name for n in members}
+            numbered = self._numbered(not free)
+            name = names.pop() if len(names) == 1 and "" not in names else numbered
             self.sewn.append({"name": name, "faces": len(members), "shared_edges": len(shared), "free_edges": free,
                               "closed": free == 0, "tolerance": tol})
-            if not mesh:
+            node = self._made(name, faces, edges, members, used) if self.meshing else None
+            if node is not None:
+                nodes.append(node)
+        return nodes
+
+    # ---- solids with topology: faces that say which edges they share
+
+    def _body(self, i: int):
+        """The node of a solid with topology (186: a shell and the shells of its voids), of a shell that
+        stands by itself (514, closed or open) or of a face that does (510)."""
+        file = self.file
+        kind = file.kind[i]
+        f = file.fields(i)
+        body = _Body()
+        shells = []  # (the numbers of its faces, whether it is the shell of a void)
+        if kind == 186:
+            if len(f) < 3:
+                raise ValueError("a solid with topology of fewer than three fields")
+            voids = _int(f[2])
+            if voids < 0 or 3 + 2 * voids > len(f):
+                raise ValueError("a solid that lists more voids than it has")
+            shells.append((self._shell(body, _int(f[0])), False))
+            shells += [(self._shell(body, _int(f[3 + 2 * n])), True) for n in range(voids)]
+            fixed = 3 + 2 * voids
+        elif kind == 514:
+            shells.append((self._shell(body, 2 * i + 1), False))
+            fixed = 1 + 2 * _int(f[0])
+        else:
+            shells.append(([self._face(body, 2 * i + 1, True)], False))
+            fixed = 3 + _int(f[1])
+        faces, edges = body.faces, body.edges
+        uses: dict = {}
+        for face in faces:
+            face.colour = face.colour or file.colour[i]
+            for loop in face.loops:
+                for k, _ in loop:
+                    uses[k] = uses.get(k, 0) + 1
+        free = sum(1 for n in uses.values() if n == 1)
+        closed = bool(uses) and all(n == 2 for n in uses.values())
+        name = self._named(i, fixed, f) or self._numbered(closed)
+        self.sewn.append({"name": name, "faces": len(faces), "shared_edges": sum(1 for n in uses.values() if n > 1), "free_edges": free,
+                          "closed": closed, "tolerance": 0.0})
+        if not self.meshing:
+            return None
+        self.corners = body.corners
+        node = self._made(name, faces, edges, list(range(len(faces))), list(uses), body.flats, shells)
+        placement = self._matrix(i)
+        if node is not None and placement is not None:
+            node.matrix = _four(*placement)
+        return node
+
+    def _shell(self, body: _Body, pointer: int) -> list:
+        """The faces of a shell (514), added to the body: their numbers."""
+        i = self.file.at(pointer)
+        if self.file.kind[i] != 514:
+            raise ValueError(f"entity {pointer} is used as a shell and is {_called(self.file.kind[i])}")
+        f = self.file.fields(i)
+        count = _int(f[0])
+        if count < 1 or 1 + 2 * count > len(f):
+            raise ValueError("a shell that lists more faces than it has")
+        return [self._face(body, _int(f[1 + 2 * n]), _logical(f[2 + 2 * n])) for n in range(count)]
+
+    def _face(self, body: _Body, pointer: int, out: bool) -> int:
+        """A face (510) of a shell, added to the body: its number. out: whether the shell looks the
+        way the face's surface does there."""
+        i = self.file.at(pointer)
+        if self.file.kind[i] != 510:
+            raise ValueError(f"entity {pointer} is used as a face and is {_called(self.file.kind[i])}")
+        f = self.file.fields(i)
+        if len(f) < 3:
+            raise ValueError("a face of fewer than three fields")
+        count = _int(f[1])
+        if count < 1 or 3 + count > len(f):
+            raise ValueError("a face that lists more loops than it has")
+        self.placed.spend()
+        self.found += 1
+        surface = self._surface(_int(f[0]))
+        face = _Face(surface, i, self.file.colour[i], self._named(i, 3 + count, f))
+        # The loops of a face run with the face on their left, seen from the side its surface's normal
+        # points to: the normal the file's surface has, which the mesher's surface may have the other way.
+        face.same = self._agrees(surface)
+        face.flip = out != face.same
+        number = len(body.faces)
+        body.faces.append(face)
+        for p in f[3:3 + count]:
+            self._edge_loop(body, face, number, _int(p))
+        return number
+
+    def _agrees(self, surface: _Surface) -> bool:
+        """Whether the mesher's surface looks the way the file's does (the file's normal: how the
+        surface moves with its first parameter crossed with how it moves with its second)."""
+        got = self.agrees.get(id(surface))
+        if got is None:
+            got = True  # (a plane, the surfaces 190 to 198: the mesher's surface is the file's own)
+            if surface.at is not None and surface.domain is not None:
+                u0, u1, v0, v1 = surface.domain
+                uv = np.array([[u0 + 0.37 * (u1 - u0), v0 + 0.61 * (v1 - v0)]])
+                du, dv = np.array([1e-5 * (u1 - u0), 0.0]), np.array([0.0, 1e-5 * (v1 - v0)])
+                normal = np.cross((surface.at(uv + du) - surface.at(uv - du))[0], (surface.at(uv + dv) - surface.at(uv - dv))[0])
+                g = surface.geom
+                got = bool(float(normal @ g.point_normal(g.invert(surface.at(uv)))[1][0]) >= 0)
+            self.agrees[id(surface)] = got
+        return got
+
+    def _edge_loop(self, body: _Body, face: _Face, number: int, pointer: int) -> None:
+        """One loop (508) of a face: its uses of edges, each the way the loop runs or against it. A use
+        of a vertex alone is a place where the surface runs into a point: it adds no edge, and a loop
+        of nothing else is that point as a bound by itself."""
+        i = self.file.at(pointer)
+        if self.file.kind[i] != 508:
+            raise ValueError(f"entity {pointer} is used as a loop and is {_called(self.file.kind[i])}")
+        f = self.file.fields(i)
+        count, at = _int(f[0]), 1
+        loop, lone = [], []
+        for _ in range(count):
+            if at + 5 > len(f):
+                raise ValueError("a loop with fewer edges than it counts")
+            what, where, index, agrees, flats = _int(f[at]), _int(f[at + 1]), _int(f[at + 2]), _logical(f[at + 3]), _int(f[at + 4])
+            at += 5
+            if flats < 0 or at + 2 * flats > len(f):
+                raise ValueError("a loop with fewer curves than it counts")
+            in_uv = [_int(p) for p in f[at + 1:at + 2 * flats:2]]
+            at += 2 * flats
+            if what == 1:
+                lone.append(self._corner(body, where, index))
                 continue
-            looks = np.concatenate([edges[k].looks for k in used]) if used else np.zeros((0, 3))
-            if not len(looks):
-                looks = np.concatenate([faces[n].surface.geom.box() for n in members])
-            own = float(np.linalg.norm(np.ptp(looks, axis=0))) if len(looks) else 0.0
-            if not (own > 0 and math.isfinite(own)):
-                raise MeshportError("This IGES file has surfaces without size")
-            positions, tri, owners = self._mesh(faces, edges, members, Quality(own * self.gap, self.steps, own / 5000))
-            if not np.isfinite(positions).all():
-                raise ValueError("points without a place")
-            if not len(tri):
-                continue
-            made = Mesh(name, positions, np.full(len(tri), 3, np.int64), tri.ravel().astype(np.int64))
-            node = Node(name, np.eye(4), made)
-            self._paint(node, faces, owners)
-            root.children.append(node)
-        if mesh and not root.children:
-            raise MeshportError("This IGES file has no surfaces in it")
-        return Scene([root])
+            if what != 0:
+                raise ValueError(f"a loop with an edge of type {what}")
+            k = self._edge(body, self.file.at(where), index)
+            loop.append((k, agrees))
+            if in_uv and face.by_parameters():
+                body.flats[number, k, agrees] = [piece for p in in_uv for piece in self._pieces(p)]
+        if loop:
+            face.loops.append(loop)
+        else:
+            face.loose += lone
+
+    def _corner(self, body: _Body, pointer: int, index: int) -> int:
+        """The number in the body of a vertex: number index of a vertex list (502)."""
+        i = self.file.at(pointer)
+        c = body.corner_ids.get((i, index))
+        if c is None:
+            points = self.lists.get(i)
+            if points is None:
+                if self.file.kind[i] != 502:
+                    raise ValueError(f"entity {pointer} is used as a vertex list and is {_called(self.file.kind[i])}")
+                v = self.file.reals(i)
+                count = int(v[0]) if len(v) else 0
+                if count < 1 or len(v) < 1 + 3 * count:
+                    raise ValueError("a vertex list with fewer vertices than it counts")
+                points = self.lists[i] = self._placed(self._matrix(i), v[1:1 + 3 * count].reshape(count, 3))
+            if index < 1 or index > len(points):
+                raise ValueError(f"vertex {index} of a list of {len(points)}")
+            c = body.corner_ids[i, index] = len(body.corner_ids)
+            body.corners[c] = points[index - 1]
+        return c
+
+    def _edge(self, body: _Body, i: int, index: int) -> int:
+        """The number in the body of an edge: number index of an edge list (504). Its curve is cut to
+        the part between its two vertices."""
+        k = body.edge_ids.get((i, index))
+        if k is None:
+            rows = self.lists.get(i)
+            if rows is None:
+                if self.file.kind[i] != 504:
+                    raise ValueError(f"entity {2 * i + 1} is used as an edge list and is {_called(self.file.kind[i])}")
+                f = self.file.fields(i)
+                count = _int(f[0])
+                if count < 1 or len(f) < 1 + 5 * count:
+                    raise ValueError("an edge list with fewer edges than it counts")
+                rows = self.lists[i] = [[_int(x) for x in f[1 + 5 * n:6 + 5 * n]] for n in range(count)]
+            if index < 1 or index > len(rows):
+                raise ValueError(f"edge {index} of a list of {len(rows)}")
+            curve, start_list, start, end_list, end = rows[index - 1]
+            a, b = self._corner(body, start_list, start), self._corner(body, end_list, end)
+            e = _Edge(_between(self._curve(curve), body.corners[a], body.corners[b], a == b), -1)
+            e.va, e.vb = a, b
+            k = body.edge_ids[i, index] = len(body.edges)
+            body.edges.append(e)
+        return k
+
+    # ---- bounded surfaces (143): loose faces whose boundaries say which way they run
+
+    def _bounded(self, i: int, faces: list, edges: list) -> None:
+        f = self.file.fields(i)
+        if len(f) < 3:
+            raise ValueError("a bounded surface of fewer than three fields")
+        count = _int(f[2])
+        if count < 1 or 3 + count > len(f):
+            raise ValueError("a bounded surface that lists more boundaries than it has")
+        self.placed.spend()
+        self.found += 1
+        face = _Face(self._surface(_int(f[1])), i, self.file.colour[i], self._named(i, 3 + count, f))
+        for p in f[3:3 + count]:
+            self._boundary_141(face, len(faces), _int(p), edges)
+        faces.append(face)
+
+    def _boundary_141(self, face: _Face, number: int, pointer: int, edges: list) -> None:
+        """One boundary (141) of a bounded surface: its curves in space in order, each turned round
+        where the file says so, and with each the curves in the surface's parameters that go with it."""
+        i = self.file.at(pointer)
+        if self.file.kind[i] != 141:
+            raise ValueError(f"entity {pointer} is used as a boundary and is {_called(self.file.kind[i])}")
+        f = self.file.fields(i)
+        if len(f) < 4:
+            raise ValueError("a boundary of fewer than four fields")
+        count, at = _int(f[3]), 4
+        if count < 1:
+            raise ValueError("a boundary without curves")
+        groups, flats = [], []
+        by_parameters = face.by_parameters()
+        for _ in range(count):
+            if at + 3 > len(f):
+                raise ValueError("a boundary with fewer curves than it counts")
+            curve, sense, more = _int(f[at]), _int(f[at + 1]), _int(f[at + 2])
+            at += 3
+            if more < 0 or at + more > len(f):
+                raise ValueError("a boundary with fewer curves than it counts")
+            in_uv = [_int(p) for p in f[at:at + more]]
+            at += more
+            pieces = self._pieces(curve)
+            if sense == 2:
+                pieces = [c.backwards() for c in pieces[::-1]]
+            groups.append(pieces)
+            flat = [piece for p in in_uv for piece in self._pieces(p)] if in_uv and by_parameters else None
+            flats.append(None if flat is None else [flat] * len(pieces))
+        self._loop(face, number, groups, edges, flats if by_parameters else None)
+
+    # ---- subfigures: a lot of entities defined once (308) and placed as often as wanted (408)
+
+    def _instance(self, i: int, above: frozenset):
+        """The node of a placed subfigure: what its definition holds, under a node that places it. What
+        a definition holds is made once, however often it is placed."""
+        file = self.file
+        f = file.fields(i)
+        d = file.at(_int(f[0]))
+        if file.kind[d] != 308:
+            raise ValueError(f"entity {2 * d + 1} is used as a subfigure definition and is {_called(file.kind[d])}")
+        if d in above:
+            raise MeshportError("This IGES file has a subfigure that holds itself")
+        if len(above) >= MAX_DEPTH:
+            raise MeshportError(f"This IGES file has subfigures inside subfigures more than {MAX_DEPTH} deep")
+        shift = np.array([_real(x) for x in ([*f[1:4], "", "", ""])[:3]])
+        scale = _real(f[4]) if len(f) > 4 and f[4] != "" else 1.0
+        if scale == 0:
+            raise ValueError("a subfigure placed at scale zero")
+        known = self.defined.get(d)
+        if known is None:
+            g = file.fields(d)
+            if len(g) < 3:
+                raise ValueError("a subfigure definition of fewer than three fields")
+            count = _int(g[2])
+            if count < 0 or 3 + count > len(g):
+                raise ValueError("a subfigure definition that lists more entities than it has")
+            name = str(g[1]).strip() if isinstance(g[1], _Text) else ""
+            nodes = self._content([file.at(_int(p)) for p in g[3:3 + count]], False, above | {d})
+            known = self.defined[d] = (nodes, name or self._named(d, 3 + count, g), self._matrix(d))
+        nodes, name, inner = known
+        if not nodes:
+            return None  # (a subfigure without faces in it is left out)
+        # the definition's own matrix, then the scale, then the instance's matrix, then its shift
+        matrix = np.diag([scale, scale, scale, 1.0]) @ (np.eye(4) if inner is None else _four(*inner))
+        own = self._matrix(i)
+        if own is not None:
+            matrix = _four(*own) @ matrix
+        matrix[:3, 3] += shift
+        self.parts += 1
+        return Node(self._named(i, 5, f) or name or f"part {self.parts}", matrix, children=[self._copied(node) for node in nodes])
+
+    def _copied(self, node: Node) -> Node:
+        """A node and all under it once more, with the same meshes: one more use of them."""
+        self.nodes.spend(1)
+        return Node(node.name, node.matrix.copy(), node.mesh, list(node.materials), [self._copied(child) for child in node.children])
 
     # ---- colours
 
@@ -1310,6 +2246,105 @@ class _Reader:
 
 def _gap(a: np.ndarray, b: np.ndarray) -> float:
     return float(np.linalg.norm(a - b))
+
+
+def _logical(field) -> bool:
+    """A field that is true or false: written as 1 or 0 (nothing is false), by some as a word."""
+    text = str(field).strip().upper().strip(".")
+    if text in ("", "0", "F", "FALSE"):
+        return False
+    if text in ("1", "T", "TRUE"):
+        return True
+    return _int(field) != 0
+
+
+def _four(r: np.ndarray, t: np.ndarray) -> np.ndarray:
+    m = np.eye(4)
+    m[:3, :3], m[:3, 3] = r, t
+    return m
+
+
+def _without_flaps(positions: np.ndarray, tri: np.ndarray, owners: np.ndarray) -> tuple:
+    """(positions, triangles, owners) without the pairs of triangles that have the same three corners
+    and face opposite ways: such a pair lies back to back and encloses nothing. (One comes up where a
+    face is cut open along a short line that ends at a point its surface runs into: on each side of
+    the cut a triangle is made of the line's own points.)"""
+    if len(tri) < 2:
+        return positions, tri, owners
+    low = tri.argmin(1)
+    turned = np.stack([tri[np.arange(len(tri)), (low + k) % 3] for k in range(3)], axis=1)  # each from its lowest corner on
+    key = np.stack([turned[:, 0], np.minimum(turned[:, 1], turned[:, 2]), np.maximum(turned[:, 1], turned[:, 2])], axis=1)
+    order = np.lexsort(key.T[::-1])
+    alike = np.flatnonzero((key[order][1:] == key[order][:-1]).all(1))
+    drop = np.zeros(len(tri), bool)
+    for h in alike.tolist():
+        a, b = order[h], order[h + 1]
+        if not drop[a] and not drop[b] and turned[a, 1] != turned[b, 1]:
+            drop[a] = drop[b] = True
+    if not drop.any():
+        return positions, tri, owners
+    tri, owners = tri[~drop], owners[~drop]
+    used = np.zeros(len(positions), bool)
+    used[tri] = True
+    return positions[used], (np.cumsum(used) - 1).astype(tri.dtype)[tri], owners
+
+
+def _closed(tri: np.ndarray) -> bool:
+    """Whether every edge of these triangles is an edge of exactly two of them."""
+    n = int(tri.max()) + 1
+    a, b = tri.ravel(), tri[:, [1, 2, 0]].ravel()
+    _, count = np.unique(np.minimum(a, b).astype(np.int64) * n + np.maximum(a, b), return_counts=True)
+    return bool((count == 2).all())
+
+
+def _between(curve: _Curve, a: np.ndarray, b: np.ndarray, whole: bool) -> _Curve:
+    """The part of an edge's curve that the edge is: from its first vertex to its second, the way the
+    curve runs (a file may give more of the curve than the edge covers, and a curve that closes may
+    begin somewhere else than the edge does). whole: the edge starts and ends at one vertex."""
+    ends = curve.ends()
+    span = curve.hi - curve.lo
+    near = 1e-6 * float(np.linalg.norm(np.ptp(curve.box(), axis=0)))
+    if _gap(ends[0], a) <= near and _gap(ends[1], b) <= near:
+        return curve
+    t0, t1 = (float(t) for t in nearest_param(curve.f, curve.lo, curve.hi, np.stack([a, b])))
+    if t0 < t1 - 1e-9 * span and not whole:
+        return curve.part(t0, t1)
+    if _gap(ends[0], ends[1]) > near:  # (a curve that doesn't close)
+        return curve if whole or not t0 > t1 else curve.part(t1, t0).backwards()
+    f, lo = curve.f, curve.lo  # on through the place where the curve begins and ends
+    end = (t0 if whole else t1) + span
+    return _Curve(lambda u: f(lo + np.mod(u - lo, span)), t0, end, marks=np.linspace(t0, end, 17))
+
+
+def _dropped(at, flat: list, points: np.ndarray, reach: float, close: float):
+    """The parameters (u, v) of points that lie along a curve given in a surface's parameters (flat:
+    its pieces; at: the surface): each point's nearest place on the curve. None when a point is
+    further than reach from all of it. Where the curve ends at the place it starts from (within
+    close), a first or last point at that place takes the end that the point next to it is nearer
+    to along the curve."""
+    n = len(points)
+    best, along, uv = np.full(n, np.inf), np.zeros(n), np.zeros((n, 2))
+    for k, c in enumerate(flat):
+        def lifted(t, c=c):
+            return at(c.f(t)[:, :2])
+
+        # (looked for in each half of the piece by itself: on a piece that comes round to its start, a
+        # point near that place is as near to the piece's first stretch as to its last)
+        count, middle = (17 if c.kind == "line" else 65), (c.lo + c.hi) / 2
+        for lo, hi in ((c.lo, middle), (middle, c.hi)):
+            t = nearest_param(lifted, lo, hi, points, np.linspace(lo, hi, count))
+            off = np.linalg.norm(lifted(t) - points, axis=1)
+            nearer = off < best
+            best[nearer], along[nearer], uv[nearer] = off[nearer], k + (t[nearer] - c.lo) / (c.hi - c.lo), c.f(t[nearer])[:, :2]
+    if not (best <= reach).all():
+        return None
+    if n > 2:
+        ends = np.stack([flat[0].f(np.array([flat[0].lo]))[0, :2], flat[-1].f(np.array([flat[-1].hi]))[0, :2]])
+        start, end = at(ends)
+        for i, j in ((0, 1), (n - 1, n - 2)):
+            if _gap(points[i], start) <= close and _gap(points[i], end) <= close:
+                uv[i] = ends[0] if along[j] < len(flat) / 2 else ends[1]
+    return uv
 
 
 def _clusters(points: np.ndarray, tol: float) -> np.ndarray:

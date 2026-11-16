@@ -18,7 +18,15 @@ from igesfile import (
     IgesWriter,
     ball_part,
     ball_window,
+    bounded_box,
+    bounded_spline_cone,
     box,
+    brep_ball,
+    brep_box,
+    brep_cone,
+    brep_cylinder,
+    brep_spline_cone,
+    brep_torus,
     bump,
     bump_volume,
     chords_area,
@@ -26,9 +34,20 @@ from igesfile import (
     cylinder,
     ellipse_outline,
     hyperbola_outline,
+    instance,
+    named,
     parabola_outline,
     prism,
+    spline_ball,
+    spline_ball_eighth,
+    spline_ball_notched,
+    spline_cone,
+    spline_cone_cap,
+    spline_cone_slanted,
+    spline_torus,
+    subfigure,
 )
+from igesfile import solid as solid_of
 from test_step import area, open_edges, triangles, volume
 
 import meshport
@@ -255,15 +274,55 @@ def test_an_ellipse_and_a_hyperbola():
     assert flat * 6 != pytest.approx(math.pi * 6 * 3 * 6, rel=0.5)   # control: two different solids
 
 
-def test_a_conic_out_of_the_standard_position_is_refused_by_name():
-    def turned(w):
-        outline = ellipse_outline(w)
+def moved_in_its_plane(w: IgesWriter, angle: float, shift) -> None:
+    """Turns everything in a file of prisms about the z axis and shifts it, by rewriting the numbers:
+    lines, the far points of swept surfaces, matrices, and the conic arcs that have no matrix, whose
+    six coefficients then stand for a conic that is not in the standard position any more."""
+    c, s = math.cos(angle), math.sin(angle)
+    r, t = np.array([[c, -s], [s, c]]), np.asarray(shift, float)
+    for e in w.entries:
+        p = e["params"]
+        if e["kind"] == 110:
+            p[0:2], p[3:5] = (r @ p[0:2] + t).tolist(), (r @ p[3:5] + t).tolist()
+        elif e["kind"] == 122:
+            p[1:3] = (r @ p[1:3] + t).tolist()
+        elif e["kind"] == 124:
+            rows = np.array(p[:12], float).reshape(3, 4)
+            rows[:2] = r @ rows[:2]
+            rows[:2, 3] += t
+            p[:12] = rows.ravel().tolist()
+        elif e["kind"] == 104 and not e["matrix"]:
+            q = r @ np.array([[p[0], p[1] / 2], [p[1] / 2, p[2]]]) @ r.T
+            line = r @ np.array([p[3], p[4]])
+            p[0:6] = [q[0, 0], 2 * q[0, 1], q[1, 1], *(line - 2 * q @ t), p[5] + t @ q @ t - line @ t]
+            p[7:9], p[9:11] = (r @ p[7:9] + t).tolist(), (r @ p[9:11] + t).tolist()
+
+
+@pytest.mark.parametrize("which", ["ellipse", "hyperbola", "parabola"])
+def test_a_conic_out_of_the_standard_position(which):
+    """The specification asks for conic arcs in the standard position (centred, or with their tip, at
+    the origin, their axes along x and y), and a file that doesn't keep to it is read all the same:
+    its six coefficients say which conic it is, wherever it lies."""
+    def build(w, angle=0.7, shift=(3.0, -2.0)):
+        outline, flat = (ellipse_outline(w), math.pi * 18.0) if which == "ellipse" else hyperbola_outline(w) if which == "hyperbola" \
+            else (parabola_outline(w), 32.0 / 3)
         prism(w, outline)
-        for e in w.entries:
-            if e["kind"] == 104:
-                e["params"][1] = 0.01   # an x y term: the ellipse is turned in its plane
-    with pytest.raises(MeshportError, match="conic arc turned in its plane"):
-        iges.read(made(turned))
+        moved_in_its_plane(w, angle, shift)
+        return flat
+
+    w = IgesWriter()
+    flat = build(w)
+    assert any(e["kind"] == 104 and abs(e["params"][1]) > 1e-3 and abs(e["params"][3]) > 1e-3 for e in w.entries)   # an x y term, an x term
+    tri = meshes(iges.read(w.file()))
+    assert len(tri) == 1 and solid(tri[0], flat * 6)
+    w = IgesWriter()   # control: the same solid where it was is somewhere else
+    build(w, 0.0, (0.0, 0.0))
+    still = meshes(iges.read(w.file()))[0]
+    turn = np.array([[math.cos(0.7), -math.sin(0.7)], [math.sin(0.7), math.cos(0.7)]])
+    back = (tri[0].reshape(-1, 3)[:, :2] - [3.0, -2.0]) @ turn   # (moved back, the turned solid is in the other's place)
+    there = still.reshape(-1, 3)[:, :2]
+    assert np.allclose(back.min(0), there.min(0), atol=0.02) and np.allclose(back.max(0), there.max(0), atol=0.02)
+    assert not np.allclose(tri[0].reshape(-1, 3)[:, :2].min(0), there.min(0), atol=0.5)
 
 
 def test_matrices_turn_shift_mirror_and_place_each_other():
@@ -357,10 +416,12 @@ def test_solids_that_only_lie_near_each_other_are_not_joined():
 
 @pytest.mark.parametrize("shift, closed", [(1e-7, True), (2e-5, True), (2e-4, False), (0.05, False)])
 def test_a_face_off_its_neighbours_by_less_and_by_more_than_the_tolerance(shift, closed):
-    """The lid of a box moved sideways: within the tolerance (a millionth of the model's size, 3.7e-5
-    here) its edges are its neighbours' edges and the solid is closed; beyond it they are not, the
-    lid's four edges and its neighbours' four stay free, and the mesh is left open, as the file is."""
-    data = made(box, moved={5: (shift, 0.0, 0.0)})
+    """The lid of a box moved sideways (along x and y both, by shift times the root of two): within the
+    tolerance (a millionth of the model's size, 3.7e-5 here) its edges are its neighbours' edges and
+    the solid is closed; beyond it they are not, the lid's four edges and its neighbours' four stay
+    free, and the mesh is left open, as the file is."""
+    shift /= math.sqrt(2.0)
+    data = made(box, moved={5: (shift, shift, 0.0)})
     found = iges.report(data)["meshes"]
     tri = np.concatenate(meshes(iges.read(data)))
     if closed:
@@ -378,7 +439,7 @@ def test_the_tolerance_a_file_names_is_used_up_to_a_limit():
     assert not iges.report(made(box, moved=gap))["meshes"][0]["closed"]   # control: at the usual tolerance it stays open
     found = iges.report(made(box, moved=gap, resolution=1e-3))["meshes"]
     assert len(found) == 1 and found[0]["closed"] and found[0]["tolerance"] == pytest.approx(1e-3)
-    wide = iges.report(made(box, moved={5: (0.05, 0.0, 0.0)}, resolution=4.0))["meshes"]
+    wide = iges.report(made(box, moved={5: (0.05, 0.05, 0.0)}, resolution=4.0))["meshes"]
     assert len(wide) == 2 and wide[0]["tolerance"] == pytest.approx(1e-4 * math.sqrt(1400), rel=1e-2)
 
 
@@ -460,29 +521,32 @@ def test_what_is_not_read_is_refused_by_name():
     w = IgesWriter()
     plane = w.plane((0.0, 0.0, 1.0), 0.0)
     w.trimmed(w.add(140, 0.0, 0.0, 1.0, 2.0, plane, status="00010000"), 0)
-    with pytest.raises(MeshportError, match=r"an offset surface \(entity 140\), which meshport doesn't read"):
+    with pytest.raises(MeshportError, match="a surface without limits that is used whole, which meshport doesn't read"):
         iges.read(w.file())
     w = IgesWriter()
     plane = w.plane((0.0, 0.0, 1.0), 0.0)
-    w.face(plane, [[w.add(130, w.line((0, 0, 0), (1, 0, 0)), 1, 0, 0, 0, 0.1, 0.0, 0.1, 0.0, 0.0, 0.0, 1.0, 0.0, 1.0, status="00010000")]])
-    with pytest.raises(MeshportError, match=r"an offset curve \(entity 130\)"):
+    w.trimmed(w.add(140, 0.0, 0.0, 1.0, 2.0, plane, status="00010000", matrix=w.matrix(np.eye(4))), 0)
+    with pytest.raises(MeshportError, match="an offset surface placed by a matrix of its own, which meshport doesn't read"):
+        iges.read(w.file())
+    w = IgesWriter()
+    plane = w.plane((0.0, 0.0, 1.0), 0.0)
+    w.face(plane, [[w.add(130, w.line((0, 0, 0), (1, 0, 0)), 3, w.line((0, 0, 0), (1, 1, 0)), 2, 2, 0.1, 0.0, 0.1, 0.0, 0.0, 0.0, 1.0, 0.0, 1.0,
+                          status="00010000")]])
+    with pytest.raises(MeshportError, match="an offset curve whose distance is given by another curve"):
+        iges.read(w.file())
+    w = IgesWriter()
+    box(w)
+    next(e for e in w.entries if e["kind"] == 110)["matrix"] = w.matrix(np.eye(4), form=10)
+    with pytest.raises(MeshportError, match="a transformation matrix of form 10, which meshport doesn't read"):
         iges.read(w.file())
     w = IgesWriter()
     w.add(116, 1.0, 2.0, 3.0, 0)
     w.line((0, 0, 0), (1, 0, 0), )
     with pytest.raises(MeshportError, match="no surfaces in it"):
         iges.read(w.file())
-    # geometry beside faces that are read is not skipped: a solid with topology, a bounded surface, a
-    # subfigure, a surface that stands by itself
+    # geometry beside faces that are read is not skipped: a surface that stands by itself
     knots = [0.0, 0.0, 1.0, 1.0]
     patch = [[(0.0, 0.0, 50.0), (0.0, 1.0, 50.0)], [(1.0, 0.0, 50.0), (1.0, 1.0, 50.0)]]
-    for kind, params, words in ((186, (1, 1, 0), r"a solid with topology \(entity 186\)"), (143, (0, 1, 0), r"a bounded surface \(entity 143\)"),
-                                (408, (1, 0.0, 0.0, 0.0, 1.0), r"a subfigure instance \(entity 408\)")):
-        w = IgesWriter()
-        box(w)
-        w.add(kind, *params)
-        with pytest.raises(MeshportError, match=words + ", which meshport doesn't read"):
-            iges.read(w.file())
     w = IgesWriter()
     box(w)
     w.entries[(w.bspline_surface(1, 1, patch, knots, knots) - 1) // 2]["status"] = "00000000"
@@ -732,3 +796,377 @@ def test_a_boundary_given_twice_that_is_not_in_one_place():
     found = iges.report(data)
     assert (found["boundaries_given_twice"], found["of_those_not_in_one_place"]) == (1, 1)
     assert solid(meshes(iges.read(data))[0], exact)
+
+
+# ---- edges that one face has in one piece and the face next to it in several
+
+@pytest.mark.parametrize("off, resolution, closed", [(0.0, 1e-6, True), (2e-5, 1e-6, True), (7.5e-3, 1e-6, False),
+                                                     (2e-3, 1.0, True), (7.5e-3, 1.0, False)])
+def test_an_edge_in_two_pieces_beside_a_face_that_has_it_in_one(off, resolution, closed):
+    """The lid of a box has one of its four edges in two pieces, the side next to it has that edge in
+    one: the one piece is cut where the two meet, and the box is closed. The place they meet at may
+    lie off the edge by less than the tolerance (3.7e-5 here; with a file that names a coarse one, a
+    ten-thousandth of the size at most, 3.7e-3), never by more: 2e-4 of the size (7.5e-3) is left open."""
+    data = made(box, split={5: (1, 0.4, off)}, resolution=resolution)
+    found = iges.report(data)["meshes"]
+    tri = meshes(iges.read(data))
+    if closed:
+        assert [(m["faces"], m["shared_edges"], m["free_edges"], m["closed"]) for m in found] == [(6, 13, 0, True)]
+        assert len(tri) == 1 and solid(tri[0], 6000.0, 1e-4)   # (the corner itself is where the lid has it: up to 2e-3 off the side's plane)
+    else:
+        assert [(m["faces"], m["shared_edges"], m["free_edges"], m["closed"]) for m in found] == [(6, 11, 3, False)]
+        assert open_edges(tri[0]) == 3
+
+
+@pytest.mark.parametrize("cuts", [(0, 180), (90, 270), (10, 100, 200)])
+def test_a_circle_in_one_piece_beside_the_same_circle_in_pieces(cuts, monkeypatch):
+    """The side of a cylinder has its upper circle in one piece that starts at angle 0; the disc above
+    has the circle in two or three arcs that start somewhere else: each is cut at the other's corners."""
+    data = made(cylinder, lid_cuts=cuts)
+    found = iges.report(data)["meshes"]
+    assert len(found) == 1 and found[0]["closed"] and found[0]["free_edges"] == 0
+    tri = meshes(iges.read(data))
+    assert len(tri) == 1 and solid(tri[0], math.pi * 25 * 20)
+    monkeypatch.setattr(iges, "MAX_CUT_WORK", 0)   # control: with no edge cut, the circle and its pieces stay free
+    assert not any(m["closed"] for m in iges.report(data)["meshes"])
+
+
+def test_edges_that_run_along_each_other_for_part_of_their_length():
+    """The lid of a box moved 0.05 along two of its edges: those two run along the sides' edges for
+    all but 0.05 of their length and are joined to them there (each cut at the other's end); the
+    other two lie 0.05 off their neighbours and stay free. One mesh, open where the file is."""
+    data = made(box, moved={5: (0.05, 0.0, 0.0)})
+    found = iges.report(data)["meshes"]
+    assert [(m["faces"], m["shared_edges"], m["free_edges"], m["closed"]) for m in found] == [(6, 10, 8, False)]
+    assert open_edges(meshes(iges.read(data))[0]) == 8
+    apart = iges.report(made(box, moved={5: (0.05, 0.03, 0.0)}))["meshes"]   # control: off all four, nothing is joined
+    assert sorted((m["faces"], m["shared_edges"], m["free_edges"]) for m in apart) == [(1, 0, 4), (5, 8, 4)]
+
+
+# ---- closed and pointed B-spline surfaces: laid out by the boundary in the surface's own parameters
+
+CONE, TORUS, BALL = math.pi * 36 * 10 / 3, 2 * math.pi ** 2 * 10 * 9, 4 / 3 * math.pi * 343
+
+
+def laid_out(monkeypatch) -> list:
+    """Records, for every face that could be laid out by its parameter curves, whether it was."""
+    seen: list = []
+    real = iges._Reader._rings
+
+    def spy(self, face, segs, flats, q):
+        seen.append(real(self, face, segs, flats, q) is not None)
+        return real(self, face, segs, flats, q)
+
+    monkeypatch.setattr(iges._Reader, "_rings", spy)
+    return seen
+
+
+@pytest.mark.parametrize("make, how, exact", [
+    (spline_cone, {}, CONE), (spline_cone, {"cuts": ()}, CONE), (spline_cone, {"space": False}, CONE), (spline_cone, {"prefer": 1}, CONE),
+    (spline_cone, {"points": "flat"}, CONE), (spline_cone, {"points": "both"}, CONE), (spline_cone_cap, {}, CONE),
+    (spline_cone_slanted, {}, CONE), (spline_torus, {}, TORUS), (spline_torus, {"space": False}, TORUS), (spline_ball, {}, BALL),
+    (spline_ball, {"whole": True}, BALL), (spline_ball_eighth, {}, BALL / 8), (spline_ball_notched, {"fold": False}, BALL)])
+def test_a_closed_or_pointed_spline_surface_is_laid_out_by_its_own_parameters(make, how, exact, monkeypatch):
+    """Cones with their tip, balls and a torus written as rational B-spline surfaces, whose faces run
+    along the line where the parameters begin and end and over the points the surface runs into:
+    where the file gives a boundary in the surface's parameters, the face is laid out by it."""
+    seen = laid_out(monkeypatch)
+    tri = meshes(iges.read(made(make, **how)))
+    assert len(tri) == 1 and solid(tri[0], exact, 2e-3)
+    assert seen and all(seen)
+    if make is not spline_ball:   # control: the same solid without its first face is open
+        assert open_edges(np.concatenate(meshes(iges.read(made(make, skip=(0,), **how))))) > 0
+
+
+def test_curves_in_the_parameters_are_gone_by_only_where_the_points_are(monkeypatch):
+    """A boundary whose curves in the parameters lie somewhere else than its curves in space (0.3 of
+    the cone's height further up) is not laid out by them: the report counts it, and the face is laid
+    out from its points, as a face without such curves is."""
+    seen = laid_out(monkeypatch)
+    for how in ({"shift": (0.0, 0.3)}, {"flat": False}):
+        del seen[:]
+        data = made(spline_cone, **how)
+        tri = meshes(iges.read(data))
+        assert len(tri) == 1 and solid(tri[0], CONE, 2e-3) and seen == [False]
+    assert iges.report(made(spline_cone, shift=(0.0, 0.3)))["of_those_not_in_one_place"] == 1
+    assert iges.report(made(spline_cone))["of_those_not_in_one_place"] == 0
+
+
+@pytest.mark.parametrize("detail", ["coarse", "normal", "fine"])
+def test_a_face_cut_open_along_the_seam_and_written_on_the_other_side_of_it(detail, monkeypatch):
+    """A face that reaches right round a ball is cut open along the line where the parameters begin
+    and end. Some senders write each walk along that line running on into what lies on the line's
+    other side: the boundary is then wider than one turn of the parameters and lies over the
+    neighbouring faces. It is the same face as the one that fits in one turn, and is laid out so."""
+    data = made(spline_ball_notched)
+    tri = meshes(iges.read(data, detail=detail))
+    assert len(tri) == 1 and solid(tri[0], BALL, {"coarse": 5e-3, "normal": 2e-3, "fine": 5e-4}[detail])
+    monkeypatch.setattr(iges._Reader, "_refold", staticmethod(lambda seg, laid, near: None))   # control: not folded again, it can't be laid out
+    with pytest.raises(MeshportError, match="cut open along its B-spline surface's seam and yet runs on past it"):
+        iges.read(data, detail=detail)
+
+
+def test_two_triangles_back_to_back_enclose_nothing_and_are_dropped():
+    positions = np.array([[0.0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1], [0.5, 0.5, -0.1]])
+    solid_ = [[0, 2, 1], [0, 1, 3], [1, 2, 3], [2, 0, 3]]
+    owners = np.zeros(6, np.int64)
+    pos, tri, own = iges._without_flaps(positions, np.array([*solid_, [1, 2, 4], [2, 1, 4]]), owners)
+    assert len(pos) == 4 and len(own) == 4 and sorted(map(tuple, tri.tolist())) == sorted(map(tuple, solid_))
+    pos, tri, own = iges._without_flaps(positions, np.array([*solid_, [1, 2, 4], [2, 4, 1]]), owners)   # control: the same triangle twice is kept
+    assert len(pos) == 5 and len(tri) == 6
+
+
+# ---- solids with topology, bounded surfaces, subfigures, names
+
+def in_a_solid(make, **how):
+    return made(lambda w: solid_of(w, make(w, **how)))
+
+
+@pytest.mark.parametrize("make, how, exact", [
+    (brep_box, {}, 6000.0), (brep_box, {"planes": 108}, 6000.0), (brep_box, {"inward": (0, 3)}, 6000.0), (brep_box, {"wrong": (1, 4)}, 6000.0),
+    (brep_cylinder, {}, math.pi * 25 * 20), (brep_cylinder, {"loose_ends": True}, math.pi * 25 * 20), (brep_cone, {}, CONE),
+    (brep_ball, {}, BALL), (brep_torus, {}, TORUS), (brep_spline_cone, {}, CONE), (brep_spline_cone, {"flat": False}, CONE)])
+def test_a_solid_with_topology(make, how, exact, monkeypatch):
+    """A solid given with its topology (186: a shell of faces, each with loops of edges between
+    vertices): which faces share an edge is said by the file, nothing is looked for. Its faces lie on
+    planes (as 190 or 108), a cylinder (192), a cone (194), a sphere (196), a torus (198) or a
+    B-spline surface (128, its edges with or without their curves in the surface's parameters)."""
+    monkeypatch.setattr(iges, "_along", lambda one, other, tol: None)   # (no edge is ever taken for another by where it lies)
+    data = in_a_solid(make, **how)
+    found = iges.report(data)["meshes"]
+    assert len(found) == 1 and found[0]["closed"] and found[0]["free_edges"] == 0 and found[0]["name"] == "solid 1"
+    tri = meshes(iges.read(data))
+    assert len(tri) == 1 and solid(tri[0], exact, 2e-3)
+    assert not iges.report(made(box))["meshes"][0]["closed"]   # control: loose faces, whose shared edges have to be found, stay apart
+
+
+def test_a_solid_with_a_void_and_a_shell_left_open():
+    def hollow(w, as_void=True):
+        outer, inner = brep_box(w), brep_box(w, lo=(2.0, 2.0, 2.0), hi=(8.0, 18.0, 28.0))
+        if as_void:
+            solid_of(w, outer, [inner])
+        else:
+            solid_of(w, outer), solid_of(w, inner)
+
+    tri = meshes(iges.read(made(hollow)))
+    assert len(tri) == 1 and open_edges(tri[0]) == 0 and len(tri[0]) == 24
+    assert volume(tri[0]) == pytest.approx(6000.0 - 6 * 16 * 26, rel=1e-9)   # the void's faces look into the void
+    apart = meshes(iges.read(made(hollow, as_void=False)))   # control: as a solid of its own the inner box counts as material
+    assert sorted(round(volume(t)) for t in apart) == [2496, 6000]
+    data = in_a_solid(brep_box, skip=(5,))
+    found = iges.report(data)["meshes"]
+    assert [(m["name"], m["faces"], m["free_edges"], m["closed"]) for m in found] == [("surface 1", 5, 4, False)]
+    assert open_edges(meshes(iges.read(data))[0]) == 4
+
+
+@pytest.mark.parametrize("how, up", [({}, True), ({"inward": (5,)}, True), ({"wrong": (5,)}, False), ({"inward": (5,), "wrong": (5,)}, False)])
+def test_an_open_shell_faces_the_way_its_flags_say(how, up):
+    """A shell that stands by itself and is not closed (514 form 2) has no inside to face away from:
+    each face looks the way its surface does, or the other way where the shell says so. (The lid of
+    a box alone, its plane looking up or down.)"""
+    data = made(brep_box, skip=(0, 1, 2, 3, 4), form=2, dependent=False, **how)
+    tri = meshes(iges.read(data))
+    assert len(tri) == 1 and len(tri[0]) == 2
+    normals = np.cross(tri[0][:, 1] - tri[0][:, 0], tri[0][:, 2] - tri[0][:, 0])
+    assert ((normals[:, 2] > 0) == up).all()
+
+
+def test_bounded_surfaces():
+    """Bounded surfaces (143) with their boundaries (141): loose faces like trimmed surfaces, their
+    curves in space each turned round where the file says so, with or without the curves in the
+    surface's parameters that go with them."""
+    for how in ({}, {"backwards": ((0, 1), (5, 2))}):
+        found = iges.report(made(bounded_box, **how))["meshes"]
+        assert [(m["faces"], m["shared_edges"], m["free_edges"]) for m in found] == [(6, 12, 0)]
+        assert solid(meshes(iges.read(made(bounded_box, **how)))[0], 6000.0, 1e-9)
+    for how in ({}, {"flat": False}, {"backwards": (1, 3)}):
+        tri = meshes(iges.read(made(bounded_spline_cone, **how)))
+        assert len(tri) == 1 and solid(tri[0], CONE, 2e-3)
+    w = IgesWriter()   # control: a boundary of a bounded surface that is another kind of entity
+    bounded_box(w)
+    next(e for e in w.entries if e["kind"] == 143)["params"][3] = 1
+    with pytest.raises(MeshportError, match="damaged .*entity 1 is used as a boundary and is a line"):
+        iges.read(w.file())
+
+
+def test_subfigures_are_placed_and_their_meshes_made_once():
+    """A subfigure definition (308) holds entities that are drawn wherever an instance (408) places
+    them: by the definition's matrix, the instance's scale, its matrix and its shift, in that order.
+    Instances may be parts of other definitions. What a definition holds is made into triangles once."""
+    w = IgesWriter()
+    block = subfigure(w, "block", box(w))
+    quarter = w.matrix([[0.0, -1.0, 0.0, 0.0], [1.0, 0.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]])
+    instance(w, block)
+    instance(w, block, at=(100.0, 0.0, 0.0), scale=2.0)
+    instance(w, block, at=(0.0, 0.0, 200.0), matrix=quarter, label="TURNED")
+    pair = subfigure(w, "pair", [instance(w, block), instance(w, block, at=(0.0, 0.0, 50.0))], depth=1)
+    instance(w, pair, at=(0.0, 300.0, 0.0))
+    scene = iges.read(w.file())
+    top = scene.roots[0].children
+    assert [n.name for n in top] == ["block", "block", "TURNED", "pair"]
+    assert [c.name for c in top[3].children] == ["block", "block"]
+    made_ = {id(node.mesh) for node, _ in scene.walk() if node.mesh is not None}
+    assert len(made_) == 1 and sum(1 for node, _ in scene.walk() if node.mesh is not None) == 5
+    tri = mm(scene)
+    assert open_edges(tri) == 0 and volume(tri) == pytest.approx(6000.0 * (1 + 8 + 1 + 2), rel=1e-9)
+    boxes = sorted((tuple(np.round(t.reshape(-1, 3).min(0), 6)), tuple(np.round(t.reshape(-1, 3).max(0), 6))) for t in np.split(tri, 5))
+    assert boxes == [((-20.0, 0.0, 200.0), (0.0, 10.0, 230.0)), ((0.0, 0.0, 0.0), (10.0, 20.0, 30.0)), ((0.0, 300.0, 0.0), (10.0, 320.0, 30.0)),
+                     ((0.0, 300.0, 50.0), (10.0, 320.0, 80.0)), ((100.0, 0.0, 0.0), (120.0, 40.0, 60.0))]
+    assert len(iges.report(w.file())["meshes"]) == 1   # (the report counts a definition's meshes once)
+    w = IgesWriter()   # control: a definition that nothing places is not drawn
+    subfigure(w, "block", box(w))
+    with pytest.raises(MeshportError, match="no surfaces in it"):
+        iges.read(w.file())
+    w = IgesWriter()   # ... and one that holds itself is refused
+    faces = box(w)
+    own = w.add(408, 2 * len(w.entries) + 3, 0.0, 0.0, 0.0, 1.0)
+    subfigure(w, "ring", [*faces, own])
+    instance(w, own + 2)
+    with pytest.raises(MeshportError, match="a subfigure that holds itself"):
+        iges.read(w.file())
+
+
+def test_names_from_labels_and_name_properties():
+    w = IgesWriter()
+    solid_of(w, brep_box(w), label="BLOCK")
+    named(w, solid_of(w, brep_box(w, lo=(20.0, 0.0, 0.0), hi=(30.0, 20.0, 30.0)), label="SHORT"), "a name longer than eight characters")
+    box(w, lo=(40.0, 0.0, 0.0), hi=(50.0, 20.0, 30.0), label="LID")
+    box(w, lo=(60.0, 0.0, 0.0), hi=(70.0, 20.0, 30.0))
+    names = [node.name for node, _ in iges.read(w.file()).walk() if node.mesh is not None]
+    assert sorted(names) == ["BLOCK", "LID", "a name longer than eight characters", "solid 2"]
+    w = IgesWriter()   # control: loose faces that don't all carry one name are numbered
+    box(w, label="LID")
+    w.entries[-1]["label"] = "OTHER"
+    assert [node.name for node, _ in iges.read(w.file()).walk() if node.mesh is not None] == ["solid 1"]
+
+
+# ---- ruled, offset and parametric spline surfaces, offset curves
+
+FRUSTUM = math.pi * 8 * (25 + 15 + 9) / 3
+
+
+def ruled_frustum(w, form=1, whole=True, tip=False, turned=False):
+    """Circles of radius 5 below and 3 above (or a point above: a cone), 8 apart, and the ruled surface
+    (118) between them; turned: the upper circle written the other way round, and the surface told so."""
+    low, start = w.arc((0.0, 0.0), (5.0, 0.0), (5.0, 0.0)), (3.0, 0.0)
+    over = [[1.0, 0.0, 0.0, 0.0], [0.0, -1.0, 0.0, 0.0], [0.0, 0.0, -1.0, 8.0]]   # (a circle turned over and lifted: it runs the other way round)
+    if tip:
+        high = w.add(116, 0.0, 0.0, 8.0, 0, status="00010000")
+    elif turned:
+        high = w.arc((0.0, 0.0), start, start, matrix=w.matrix(over))
+    else:
+        high = w.arc((0.0, 0.0), start, start, z=8.0)
+    side = w.add(118, low, high, int(turned), 0, form=form, status="00010000")
+    if whole:
+        w.trimmed(side, 0)
+    else:
+        loop = [w.arc((0.0, 0.0), (5.0, 0.0), (5.0, 0.0)), w.line((5.0, 0.0, 0.0), (0.0 if tip else 3.0, 0.0, 8.0))]
+        loop += [] if tip else [w.arc((0.0, 0.0), start, start, matrix=w.matrix(over))]
+        w.face(side, [[*loop, w.line((0.0 if tip else 3.0, 0.0, 8.0), (5.0, 0.0, 0.0))]])
+    w.face(w.plane((0.0, 0.0, 1.0), 0.0), [[w.arc((0.0, 0.0), (5.0, 0.0), (5.0, 0.0))]])
+    if not tip:
+        w.face(w.plane((0.0, 0.0, 1.0), 8.0), [[w.arc((0.0, 0.0), start, start, z=8.0)]])
+
+
+@pytest.mark.parametrize("how, exact", [({}, FRUSTUM), ({"form": 0}, FRUSTUM), ({"whole": False}, FRUSTUM), ({"turned": True}, FRUSTUM),
+                                        ({"tip": True}, math.pi * 25 * 8 / 3), ({"tip": True, "whole": False}, math.pi * 25 * 8 / 3)])
+def test_a_ruled_surface(how, exact):
+    """Straight lines between two curves (118), joined at equal shares of their parameters or of their
+    lengths, start to start or start to end; one of the two may be a point."""
+    tri = meshes(iges.read(made(ruled_frustum, **how)))
+    assert len(tri) == 1 and solid(tri[0], exact, 2e-3)
+    if how.get("turned"):   # control: the same circles joined start to start cross over: another solid
+        def crossed(w):
+            ruled_frustum(w, turned=True)
+            next(e for e in w.entries if e["kind"] == 118)["params"][2] = 0
+        assert not solid(np.concatenate(meshes(iges.read(made(crossed)))), exact, 2e-3)
+
+
+def test_a_ruled_surface_between_two_lines_in_one_plane_is_a_plane():
+    def build(w):
+        faces = box(w)
+        entry = w.entries[(faces[5] - 1) // 2]
+        entry["params"][0] = w.add(118, w.line((0.0, 0.0, 30.0), (10.0, 0.0, 30.0)), w.line((0.0, 20.0, 30.0), (10.0, 20.0, 30.0)), 0, 1,
+                                   form=1, status="00010000")
+
+    tri = meshes(iges.read(made(build)))
+    assert len(tri) == 1 and len(tri[0]) == 12 and solid(tri[0], 6000.0, 1e-9)
+
+
+@pytest.mark.parametrize("arrow, distance, radius", [((-1.0, 0.0, 0.0), 2.0, 5.0), ((1.0, 0.0, 0.0), -2.0, 5.0), ((-1.0, 0.0, 0.0), -1.0, 2.0)])
+def test_an_offset_surface(arrow, distance, radius):
+    """A surface a distance off another (140): the side the distance is measured to is the one the
+    file's arrow points to at the middle of the surface (here a cylinder of radius 3, whose middle
+    is at angle pi: outward there is -x)."""
+    def build(w):
+        axis = w.line((0.0, 0.0, 0.0), (0.0, 0.0, 1.0))
+        side = w.add(140, *arrow, distance, w.revolution(axis, w.line((3.0, 0.0, 0.0), (3.0, 0.0, 20.0))), status="00010000")
+        start = (radius, 0.0)
+        top = w.matrix([[1.0, 0.0, 0.0, 0.0], [0.0, -1.0, 0.0, 0.0], [0.0, 0.0, -1.0, 20.0]])
+        w.face(side, [[w.arc((0.0, 0.0), start, start), w.line((radius, 0.0, 0.0), (radius, 0.0, 20.0)),
+                       w.arc((0.0, 0.0), start, start, matrix=top), w.line((radius, 0.0, 20.0), (radius, 0.0, 0.0))]])
+        w.face(w.plane((0.0, 0.0, 1.0), 0.0), [[w.arc((0.0, 0.0), start, start)]])
+        w.face(w.plane((0.0, 0.0, 1.0), 20.0), [[w.arc((0.0, 0.0), start, start, z=20.0)]])
+
+    tri = meshes(iges.read(made(build)))
+    assert len(tri) == 1 and solid(tri[0], math.pi * radius ** 2 * 20, 2e-3)
+    assert area(tri[0]) == pytest.approx(2 * math.pi * radius * (radius + 20), rel=2e-3)   # (the side's own area: the surface is where it should be)
+
+
+def test_a_parametric_spline_surface():
+    """A grid of bicubic patches (114): the free-form top of the block, written as two patches by one,
+    each with its 48 coefficients (and the placeholders the specification keeps after each row and
+    after the last column)."""
+    heights = np.array([[4.0, 5.0, 4.0], [6.0, 10.0, 3.0], [4.0, 7.0, 5.0]])
+    to_powers = np.array([[1.0, -2.0, 1.0], [0.0, 2.0, -2.0], [0.0, 0.0, 1.0]])   # the three shares of a Bezier curve of degree 2, by powers
+
+    def build(w, swapped=False):
+        bump(w, heights=heights)
+        top = next(e for e in w.entries if e["kind"] == 128)
+        z = to_powers.T @ heights @ to_powers   # z[i][j]: the coefficient of u^i v^j over the unit square
+        patches = []
+        for u0 in (0.0, 0.5):   # two patches along u, each in its own s = u - u0
+            shifted = np.zeros((4, 4))
+            for i in range(3):
+                for k in range(i + 1):
+                    shifted[k, :3] += z[i] * math.comb(i, k) * u0 ** (i - k)
+            x, y = np.zeros((4, 4)), np.zeros((4, 4))
+            x[0, 0], x[1, 0], y[0, 1] = 12.0 * u0, 12.0, 8.0
+            for c in (x, y, shifted):
+                patches += (c if swapped else c.T).ravel().tolist()   # the powers of the first parameter run fastest
+            patches += [0.0] * 48   # (the placeholder after each row of patches)
+        top.update(kind=114, params=[3, 1, 2, 1, 0.0, 0.5, 1.0, 0.0, 1.0, *patches, *([0.0] * 96)])
+
+    tri = meshes(iges.read(made(build)))
+    assert len(tri) == 1 and solid(tri[0], bump_volume(heights=heights), 2e-3)
+    wrong = meshes(iges.read(made(build, swapped=True)))   # control: the coefficients in the other order are another surface
+    assert not (len(wrong) == 1 and solid(wrong[0], bump_volume(heights=heights), 2e-3))
+
+
+@pytest.mark.parametrize("by_length", [False, True])
+def test_an_offset_curve(by_length):
+    """A curve a distance off another in its plane (130): the upper circle of a cylinder as a circle of
+    radius 3 moved outward by 2, and one side of a plate as a line moved off by 4 at one end and 6
+    at the other (measured along the line's parameter or along its length)."""
+    def lid(w):
+        faces = cylinder(w)
+        off = w.add(130, w.arc((0.0, 0.0), (3.0, 0.0), (3.0, 0.0), z=20.0), 1, 0, 0, 0, -2.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 7.0,
+                    status="00010000")
+        bound = w.entries[(faces[2] - 1) // 2]["params"][3]
+        w.entries[(bound - 1) // 2]["params"][3] = off
+
+    tri = meshes(iges.read(made(lid)))
+    assert len(tri) == 1 and solid(tri[0], math.pi * 25 * 20)
+
+    def plate(w, far=-6.0):
+        def slope(z):
+            return w.add(130, w.line((10.0, 0.0, z), (0.0, 0.0, z)), 2, 0, 0, 1 if by_length else 2, -4.0, 0.0, far, 10.0 if by_length else 1.0,
+                         0.0, 0.0, 1.0, 0.0, 1.0, status="00010000")
+
+        prism(w, [(lambda z: w.line((0.0, 0.0, z), (10.0, 0.0, z)), (0.0, 0.0), (10.0, 0.0)),
+                  (lambda z: w.line((10.0, 0.0, z), (10.0, 4.0, z)), (10.0, 0.0), (10.0, 4.0)), (slope, (10.0, 4.0), (0.0, -far)),
+                  (lambda z: w.line((0.0, -far, z), (0.0, 0.0, z)), (0.0, -far), (0.0, 0.0))])
+
+    tri = meshes(iges.read(made(plate)))
+    assert len(tri) == 1 and solid(tri[0], 50.0 * 6, 1e-6)
+    assert solid(meshes(iges.read(made(plate, far=-9.0)))[0], 65.0 * 6, 1e-6)   # control: another distance at the far end, another plate
