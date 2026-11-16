@@ -1,16 +1,23 @@
 """Round 2 of scoring meshport's STEP reader against gmsh: every detail level, and gmsh two ways.
-The same for its BREP reader, with --format brep.
+The same for its BREP reader, with --format brep, and its IGES reader, with --format iges.
 
     python benchmarks/score_step2.py CORPUS [--details coarse,normal,fine] [--runs 3] [--runs-other 1]
                                      [--engines ours,gmsh] [--only NAME] [--out FILE]
     python benchmarks/score_step2.py CORPUS --format brep [--sets generated,nist] [--out FILE]
+    python benchmarks/score_step2.py CORPUS --format iges [--sets generated,generated-nurbs,nist,nist-nurbs] [--out FILE]
 
 CORPUS is laid out as for score_step.py (generated/*.step with truth.json, nist/files/*.stp); a
 held-out set is scored by pointing CORPUS at its own folder. With --format brep the parts are the
 .brep files make_brep_corpus.py wrote (CORPUS/brep/SET/*.brep, the volumes of a set's models in
 CORPUS/SET/truth.json), every engine reads the same .brep, and what is made and kept goes under
-CORPUS/brep. Three engines convert each part to binary STL, each in a fresh isolated Python,
-taking turns:
+CORPUS/brep. With --format iges the parts are the .igs files make_iges_corpus.py wrote
+(CORPUS/iges/SET/*.igs, and CORPUS/iges/SET-nurbs/*.igs for the same parts written as splines);
+every engine reads the same .igs, and each part is held to the STEP part it was written from: that
+part's volume and area as the kernel has them and its fine reference mesh (kept where STEP scoring
+keeps them, or made in CORPUS/iges/ref/SET). An IGES file that is shown to be another shape than
+its model (CORPUS/iges/SET/unsound.json: part -> the evidence) is held to nothing but being closed,
+for every engine, and is listed in the results. Three engines convert each part to binary STL, each
+in a fresh isolated Python, taking turns:
 
     ours    meshport
     gmsh    gmsh as Latheport 1.5.1 runs it: faces sewn, solids rebuilt
@@ -48,6 +55,7 @@ VOLUME_MARK = 0.1        # percent off the kernel's volume a part may be
 DISTANCE_MARK = 0.1      # percent of the diagonal the surfaces may be apart at worst
 NEW_CODE = ("step.py", "step21.py", "stepgeom.py", "stepmesh.py", "stl.py")
 BREP_CODE = ("brep.py", "step.py", "stepgeom.py", "stepmesh.py", "stl.py")  # (step.py: the detail levels)
+IGES_CODE = ("iges.py", "step.py", "stepgeom.py", "stepmesh.py", "stl.py")
 CHECKS = ("watertight", "volume_check", "exact_check", "distance_check")
 MODEL_MARK = 0.5  # percent: further than this from the model's volume, the kernel has read another shape back
 MEASURES = (("volume_off", 0.005), ("distance_worst", 0.005), ("triangles", 0), ("seconds", 0.05), ("peak_mb", 5))
@@ -99,6 +107,9 @@ def child(engine: str, src: str, dst: str, detail: str) -> int:
                 if Path(src).suffix.lower() in (".brep", ".brp"):
                     from meshport import brep
                     scene = brep.read(Path(src).read_bytes(), detail=detail)
+                elif Path(src).suffix.lower() in (".igs", ".iges"):
+                    from meshport import iges
+                    scene = iges.read(Path(src).read_bytes(), detail=detail)
                 else:
                     from meshport import step
                     scene = step.read(Path(src).read_bytes(), detail=detail)
@@ -249,8 +260,8 @@ def main() -> int:
     ap.add_argument("--only", default="", help="only parts whose name contains this")
     ap.add_argument("--timeout", type=float, default=300, help="seconds one conversion may take")
     ap.add_argument("--label", default=None, help="the folder under CORPUS/out that this run's files go to")
-    ap.add_argument("--format", default="step", choices=("step", "brep"), help="which reader is scored")
-    ap.add_argument("--sets", default="generated,nist", help="with --format brep: the folders of CORPUS/brep to score")
+    ap.add_argument("--format", default="step", choices=("step", "brep", "iges"), help="which reader is scored")
+    ap.add_argument("--sets", default="generated,nist", help="with --format brep or iges: the folders of CORPUS/brep or CORPUS/iges to score")
     ap.add_argument("--out", type=Path, default=None)
     ap.add_argument("--note", default="", help="words kept in the results file: when and how this run was made")
     args = ap.parse_args()
@@ -268,7 +279,28 @@ def main() -> int:
             known = corpus / s / "truth.json"
             truth = json.loads(known.read_text(encoding="utf-8")) if known.exists() else {}
             if args.only in p.stem:  # (each set's references in a folder of its own, whether or not it is scored alone)
-                parts.append((f"{s}/{p.stem}" if clash else p.stem, p, truth.get(p.stem), ref_in / s))
+                parts.append((f"{s}/{p.stem}" if clash else p.stem, p, truth.get(p.stem), ref_in / s, None, None))
+    elif args.format == "iges":
+        # every engine reads the .igs; the reference is the STEP part it was written from
+        new_code, made_in = IGES_CODE, corpus / "iges" / "out"
+        args.label, args.out = args.label or "iges", args.out or HERE / "results" / "m5-iges.json"
+        files = [(s, p) for s in args.sets.split(",") for p in sorted((corpus / "iges" / s).glob("*.igs"))]
+        clash = len({p.stem for _, p in files}) < len(files)
+        parts = []
+        for s, p in files:
+            base = s.removesuffix("-nurbs")
+            known = corpus / base / "truth.json"
+            truth = json.loads(known.read_text(encoding="utf-8")) if known.exists() else {}
+            written = json.loads((corpus / "iges" / s / "written.json").read_text(encoding="utf-8")).get(p.stem, {})
+            doubts = corpus / "iges" / s / "unsound.json"
+            doubt = json.loads(doubts.read_text(encoding="utf-8")).get(p.stem) if doubts.exists() else None
+            model = corpus / written["from"]
+            kept = corpus / "ref2" if base in ("generated", "nist") else corpus / base / "ref2"  # where STEP scoring keeps them
+            if not (kept / f"{p.stem}.json").exists():
+                kept = corpus / "iges" / "ref" / base
+            if args.only in p.stem:
+                shown = {k: written.get(k) for k in ("way", "model", "back", "back_sewn", "entities")}
+                parts.append((f"{s}/{p.stem}" if clash else p.stem, p, truth.get(p.stem), kept, model, {"written": shown, "doubt": doubt}))
     else:
         new_code, made_in, ref_in = NEW_CODE, corpus / "out", corpus / "ref2"
         args.label, args.out = args.label or "round2", args.out or HERE / "results" / "m5-step-round2.json"
@@ -276,11 +308,11 @@ def main() -> int:
         truth = json.loads(truth_file.read_text(encoding="utf-8")) if truth_file.exists() else {}
         files = sorted((corpus / "generated").glob("*.step")) + sorted((corpus / "nist" / "files").glob("*.stp")) + sorted(corpus.glob("*.step"))
         # the "AP203 with PMI" files are the geometry-only ones again with drawings added: left out
-        parts = [(p.stem, p, truth.get(p.stem), ref_in) for p in files if not p.stem.endswith("_ap203") and args.only in p.stem]
+        parts = [(p.stem, p, truth.get(p.stem), ref_in, None, None) for p in files if not p.stem.endswith("_ap203") and args.only in p.stem]
     code = hashlib.sha256(b"".join((SRC / "meshport" / f).read_bytes() for f in new_code)).hexdigest()
     rows, control_rows = [], None
-    for name, src, exact, kept_in in parts:
-        ref = reference(corpus, src.stem, src, kept_in)
+    for name, src, exact, kept_in, model, more in parts:
+        ref = reference(corpus, src.stem, model or src, kept_in)
         # Is the reference sound? Two controls on it, each counted apart when it fails, and what was found by hand:
         # - A part made from a recipe comes with the volume of the model its file was written from. Where
         #   the kernel reads another volume back from the file (it does not always read its own files as it
@@ -292,7 +324,12 @@ def main() -> int:
         # - A part whose truth.json entry says its reference is unsound, with the evidence: the kernel reads
         #   the volume back but has a face of its own file wrong (more surface than the file gives it), so
         #   its fine mesh is no surface to hold a mesh against. Held to the model's volume, surface unmeasured.
-        if exact and exact.get("reference") == "unsound" and exact.get("volume_mm3"):
+        # - An IGES file shown to be another shape than the model it was written from: nothing reads the
+        #   model's shape out of it, so it is held to no volume and no surface, only to being closed.
+        if more and more.get("doubt"):
+            ref = {**ref, "volume": None, "area": None, "surface": None,
+                   "unsound": "the IGES file is another shape than its model: " + str(more["doubt"])}
+        elif exact and exact.get("reference") == "unsound" and exact.get("volume_mm3"):
             ref = {**ref, "volume": exact["volume_mm3"], "area": exact.get("area_mm2"), "surface": None,
                    "unsound": "the part's truth says so: " + str(exact.get("evidence", "no evidence given"))}
         elif exact and exact.get("truth") in ("kernel", "grid") and ref.get("kernel_volume")                 and abs(ref["kernel_volume"] - exact["volume_mm3"]) / exact["volume_mm3"] * 100 > MODEL_MARK:
@@ -308,6 +345,8 @@ def main() -> int:
                "exact": exact and {k: exact.get(k) for k in ("truth", "volume_mm3", "area_mm2", "unit", "source", "reference", "evidence")
                                    if k in exact},
                "reference": {k: v for k, v in ref.items() if k not in ("surface", "points")}, "details": {}}
+        if more:
+            row["written"] = more["written"]  # (how gmsh wrote the file, and what its kernel reads back from it)
         if control_rows is None and exact and ref["surface"] is not None:
             control_rows = controls(load_stl(kept_in / f"{src.stem}.stl"))
         for detail in details:

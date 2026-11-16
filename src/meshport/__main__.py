@@ -16,7 +16,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("dst", nargs="?", help="file to write (omit to print what's inside)")
     ap.add_argument("--ascii", action="store_true", help="write FBX as text (ASCII) instead of binary")
     ap.add_argument("--detail", choices=("coarse", "normal", "fine"),
-                    help="how closely the triangles made from a STEP or BREP file follow its surfaces (default: normal)")
+                    help="how closely the triangles made from a STEP, BREP or IGES file follow its surfaces (default: normal)")
     ap.add_argument("--version", action="version", version=f"meshport {__version__}")
     args = ap.parse_args(argv)
     try:
