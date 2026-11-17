@@ -1,6 +1,6 @@
 # meshport
 
-Read and write FBX, glTF, 3DS, USD, Alembic and OBJ, read Blender's .blend files and STEP, BREP and IGES CAD files, and write STL, in pure Python. No FBX SDK, no 3D app, no CAD kernel, no compiled code: just NumPy.
+Read and write FBX, glTF, 3DS, USD, Alembic, OBJ, STL and 3MF, and read Blender's .blend files and STEP, BREP and IGES CAD files, in pure Python. No FBX SDK, no 3D app, no CAD kernel, no compiled code: just NumPy.
 
 What's new: see the [changelog](CHANGELOG.md).
 
@@ -409,6 +409,14 @@ The results are in `benchmarks/results/m5-iges.json` (the corpus, as read and as
 
 **Limits of the evidence.** Every IGES file measured was written by one program, which writes trimmed surfaces only. Solids with topology, bounded surfaces, subfigures, names, ruled, offset, parametric spline and analytic surfaces, offset curves and edges split differently on the two faces they join are read from the specification and checked on hand-written files only; files from other CAD systems would bring them, with looser tolerances than a millionth of the model's size. The six files gmsh wrote with a hole's curve in the wrong place stay open: two of them gmsh's own mesh closes, and a rule that would join them (the curve in space the file left out, against a neighbour's free edge that runs exactly along it) also joins the file where the curve is 1,199 mm out, so it is not in.
 
+## STL and 3MF
+
+The files 3D printers, slicers and CAD programs exchange. Both are millimetres with Z up unless a 3MF file names another unit; they come out in the scene's meters with Y up, and go back the same way.
+
+**STL.** A binary file is told from a text one by its size (an 80-byte header, a count, 50 bytes a triangle), not by whether its header starts with "solid", which some binary files' headers do. Binary files padded after their triangles are read by their count. Each solid of a text file becomes a part named after it, and the numbers keep the precision they are written with (text files often hold more than the 32 bits a binary one does). Corners at the same place, to the last bit, become one point, so a mesh comes out joined where its triangles meet; the file's normals are left out, its triangles' winding says which way they face. Colours in the two attribute bytes are read as the two conventions in use write them: VisCAM and SolidView's (bit 15 set on a triangle with a colour, blue in the low bits) and Materialise Magics' (`COLOR=` in the header for the part, bit 15 clear on a triangle with its own colour, red in the low bits). Writing gives binary STL, every part in its place, mirrored ones turned to face out. A file cut short, a count larger than the file, a facet of two corners or a number that isn't one is refused by name.
+
+**3MF.** The package's relationships name the model; its objects become meshes (one used several times is read once and shared), components become child nodes and build items root nodes, each with its transform (a mirrored one stays mirrored; writers turn its faces out). An item is named by its part number, else by its object's name; meshes by their objects. Base materials become materials, with their names and display colours (sRGB in the file, so see-through ones keep their opacity); colour groups give each corner its colour; composite materials their base colours mixed; texture coordinate groups each corner's texture coordinates, with the picture from the package as the material's texture. Objects in other model parts of the package, which the production extension allows and some slicers use, are read from there. The unit is the model's own (micron to meter). Writing makes an object of every mesh (a shared one once), components of the node tree and a build item of every root, base materials of the materials and a colour group of corner colours (times their material's colour); numbers are written so that a file read and written again gives the same positions to the last bit, and numbers of up to 15 significant digits (what most programs write) come back as the same text. Reading is guarded: only the parts named are unpacked, at most 2 GB each and never more than 200 times their packed size (a zip bomb is refused before it is unpacked), XML with a document type declaration is refused as the specification allows (so no entity can be declared, let alone expanded, and nothing outside the package is ever read), components that hold themselves or would make more than a million nodes are refused before any is made.
+
 ## Where it came from
 
 meshport was written for [Latheport](https://github.com/puretechteam/Latheport), a drag-and-drop file converter and editor (called ConvertAll until 1.5). Latheport used to need Blender for FBX:
@@ -457,7 +465,8 @@ formats and the others got faster, by 1.8 to 5.5 times, in full app runs on this
 | STEP (`.step`, `.stp`: AP203, AP214, AP242) | ✓ (solids and surface models, as triangle meshes) | – |
 | OpenCASCADE BREP (`.brep`, `.brp`: the text kind) | ✓ (solids and surface models, as triangle meshes) | – |
 | IGES (`.igs`, `.iges`: files of trimmed surfaces) | ✓ (loose faces closed into solids where they close, as triangle meshes) | – |
-| STL (binary) | – | ✓ (millimetres, Z up) |
+| STL (binary and text) | ✓ (millimetres, Z up; each solid of a text file a part; colours kept in the attribute bytes) | ✓ (binary, millimetres, Z up) |
+| 3MF (`.3mf`) | ✓ (objects, components, build items with their transforms, units, base materials, colour groups, textures, model parts of their own) | ✓ (millimetres, Z up; components, materials and corner colours) |
 
 What comes across in both directions:
 
@@ -554,6 +563,7 @@ Conventions are glTF's: right-handed, +Y up, 1 unit = 1 meter. UVs have v = 0 at
 - **STEP against gmsh (OpenCASCADE).** See [STEP](#step) and `benchmarks/score_step2.py`: NIST's MBE PMI test cases and parts with a known volume, every check with a control that must fail. `tests/test_step.py` writes its own small STEP files (`tests/stepfile.py`) with volumes and areas known from their formulas, and a loop of cut-short and bit-flipped files that may only be refused.
 - **BREP against gmsh (OpenCASCADE).** See [BREP](#brep) and `benchmarks/score_step2.py --format brep`: the same parts, written as BREP by gmsh (`benchmarks/make_brep_corpus.py`). `tests/test_brep.py` writes its own small BREP files (`tests/brepfile.py`) with volumes known from their formulas, each check with a control that must fail, and a loop of cut-short and bit-flipped files that may only be refused. gmsh's kernel reads the hand-written boxes, cylinders, cone, sphere and torus back with the formula's volume.
 - **IGES against gmsh (OpenCASCADE).** See [IGES](#iges) and `benchmarks/score_step2.py --format iges`: the same parts, written as IGES by gmsh two ways (`benchmarks/make_iges_corpus.py`), each held to the STEP part it was written from. `tests/test_iges.py` writes its own small IGES files (`tests/igesfile.py`) with volumes known from their formulas: 135 tests, each with a control that must fail, among them a loop of 3,000 cut-short and bit-flipped files (24,000 in a longer run: 0 crashes, the slowest 0.47 s).
+- **STL and 3MF against trimesh.** `benchmarks/make_mesh_corpus.py` makes a corpus of generated meshes of 1k to 5M triangles written by trimesh and by meshport, and hand-written files of every kind above; `benchmarks/compare_mesh_formats.py` has both read and write each file, taking turns, and counts what each keeps. `tests/test_stl.py` and `tests/test_3mf.py` write their own files from the formats' descriptions, each check with a control that fails, damaged and hostile files (cut short, wrong counts, zip bombs, entity bombs, components nested to make billions of nodes) among them.
 - **Against ufbx and Assimp.** See [Why meshport?](#why-meshport) and `benchmarks/compare_readers.py`.
 - **USD against Pixar's library.** `tests/test_usd_interop.py` (set `MESHPORT_PXR_PYTHON` to a Python with `usd-core`) has Pixar's library read meshport's files and run its validators, and builds the 17-file corpus above for meshport to read. With the copy of Pixar's library inside Blender, set `PXR_WORK_THREAD_LIMIT=1` too: its validators trip over their own threads otherwise. See [USD, Alembic and .blend](#usd-alembic-and-blend).
 - **USD, Alembic and .blend against Blender.** Run whenever Blender is installed: Blender reads meshport's USD and Alembic, meshport reads Blender's USD, Alembic and .blend, and both sides agree point for point. `tests/data/scene.blend` (rebuilt by `tests/data/make_blend_fixture.py`) covers every rotation mode, parenting with an inverse matrix, negative scale, a collection instance, a packed texture and two UV maps. `tests/data/modifiers.blend` (23 objects: every supported modifier and setting, a stack, a modifier that's off and one meshport skips) and `tests/data/curves.blend` (25 objects: every kind of curve, fill, text in a packed font and in Blender's own, and metaball families) are compared with Blender's GLB exports of them object by object. `tests/data/scene_283.blend` and `scene_35.blend` are the same scene saved by Blender 2.83 and 3.5, which store meshes the old way. `tests/test_blend_corpus.py` (with `MESHPORT_BLEND_CORPUS`) checks a folder of .blend files against Blender's exports of them, object by object; the three fixture scripts take `-- OUT_DIR NAME` to write their files with any Blender from 2.83 on.
@@ -589,7 +599,8 @@ Code layout:
 - `src/meshport/iges.py`: the trimmed surfaces of an IGES file, closed into solids → `Scene`.
 - `src/meshport/stepgeom.py`: the curves and surfaces of STEP and BREP files, each as its formula both ways.
 - `src/meshport/stepmesh.py`: triangles from the faces of a solid, for both.
-- `src/meshport/stl.py`: `Scene` → STL.
+- `src/meshport/stl.py`: STL ↔ `Scene`.
+- `src/meshport/threemf.py`: 3MF ↔ `Scene`.
 - `src/meshport/geometry.py`: transforms and triangulation.
 
 ## License

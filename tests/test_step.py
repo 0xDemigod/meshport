@@ -191,8 +191,7 @@ def test_stl_is_binary_millimetres_z_up(tmp_path):
     assert np.allclose(np.ptp(rec["v"].reshape(-1, 3), axis=0), [30, 20, 10])
     assert np.allclose(np.linalg.norm(rec["n"], axis=1), 1)
     assert volume(rec["v"].astype(np.float64)) == pytest.approx(6000)
-    with pytest.raises(MeshportError, match="STL"):
-        meshport.load(out)
+    assert len(triangles(meshport.load(out))) == 12  # and read back
     with pytest.raises(MeshportError, match="STEP"):
         meshport.write(scene, "step")
 

@@ -32,7 +32,7 @@ FORMATS = {"fbx": "FBX", "glb": "glTF binary", "gltf": "glTF", "3ds": "Autodesk 
            "usd": "USD", "usda": "USD text", "usdc": "USD binary", "usdz": "USD package", "abc": "Alembic",
            "blend": "Blender (read only)", "obj": "Wavefront OBJ", "step": "STEP (read only)", "stp": "STEP (read only)",
            "brep": "OpenCASCADE BREP (read only)", "brp": "OpenCASCADE BREP (read only)", "igs": "IGES (read only)",
-           "iges": "IGES (read only)", "stl": "STL (write only)"}
+           "iges": "IGES (read only)", "stl": "STL", "3mf": "3D Manufacturing Format"}
 _USD = ("usd", "usda", "usdc", "usdz")
 _CAD = ("step", "stp", "brep", "brp", "igs", "iges")  # exact shapes, made into triangles as closely as the detail asked for
 
@@ -75,6 +75,9 @@ def _module(fmt: str):
     if fmt == "stl":
         from . import stl
         return stl
+    if fmt == "3mf":
+        from . import threemf
+        return threemf
     raise MeshportError(f"meshport doesn't handle .{fmt} files (it handles {', '.join(FORMATS)})")
 
 
@@ -83,6 +86,9 @@ def _sniff(data: bytes) -> str | None:
         return "glb"
     if data[:20] == b"Kaydara FBX Binary  ":
         return "fbx"
+    from .stl import detect as stl
+    if len(data) >= 84 and 84 + 50 * int.from_bytes(data[80:84], "little") == len(data):  # binary STL: by its size
+        return "stl"
     if data[:2] == b"MM" and data[6:8] in (b"\x02\x00", b"==", b"\x00\xb0"):  # then version, editor or keyframer
         return "3ds"
     if data[:64].lstrip(b"\xef\xbb\xbf \t\r\n").startswith(b"ISO-10303-21"):
@@ -103,6 +109,10 @@ def _sniff(data: bytes) -> str | None:
             head = None  # (zstd without a decompressor installed, for one: reading it says so)
         if head is None or head[:7] == b"BLENDER":
             return "blend"
+    if data[:4] == b"PK\x03\x04":
+        from .threemf import detect as three_mf
+        if three_mf(data):
+            return "3mf"
     from .usd import detect
     usd = detect(data)
     if usd:
@@ -112,6 +122,8 @@ def _sniff(data: bytes) -> str | None:
         return "fbx"
     if head.startswith(b"{") and b'"asset"' in data[:1 << 16]:
         return "gltf"
+    if stl(data):  # text STL
+        return "stl"
     from .obj import detect as obj
     if obj(data):
         return "obj"
@@ -186,5 +198,8 @@ def save(scene: Scene, path: str | os.PathLike, fmt: str | None = None, ascii: b
     if fmt == "stl":
         from . import stl
         return stl.write_file(scene, path)
+    if fmt == "3mf":
+        from . import threemf
+        return threemf.write_file(scene, path)
     path.write_bytes(write(scene, fmt, ascii))
     return [path]

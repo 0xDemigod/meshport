@@ -28,13 +28,21 @@ def _keyed_3ds():
 def _samples(scene):
     return {"fbx": meshport.write(scene, "fbx"), "glb": meshport.write(scene, "glb"),
             "gltf": meshport.write(scene, "gltf"), "3ds": meshport.write(scene, "3ds"), "3ds-keyframer": _keyed_3ds(),
-            "ascii": write_ascii(fbx._Writer(scene).records()).encode()}
+            "ascii": write_ascii(fbx._Writer(scene).records()).encode(), "stl": meshport.write(scene, "stl"), "3mf": meshport.write(scene, "3mf"),
+            "stl-text": _stl_text(meshport.write(scene, "stl"))}
 
 
-@pytest.mark.parametrize("kind", ["fbx", "glb", "gltf", "ascii", "3ds", "3ds-keyframer"])
+def _stl_text(data: bytes) -> bytes:
+    corners = np.frombuffer(data, np.dtype([("n", "<f4", 3), ("v", "<f4", (3, 3)), ("a", "<u2")]), offset=84)["v"]
+    facets = "".join("facet normal 0 0 1\nouter loop\n" + "".join(f"vertex {x!r} {y!r} {z!r}\n" for x, y, z in t.tolist())
+                     + "endloop\nendfacet\n" for t in corners)
+    return f"solid fuzz\n{facets}endsolid fuzz\n".encode()
+
+
+@pytest.mark.parametrize("kind", ["fbx", "glb", "gltf", "ascii", "3ds", "3ds-keyframer", "stl", "stl-text", "3mf"])
 def test_corrupted_files_raise_meshport_error(scene, kind):
     data = _samples(scene)[kind]
-    fmt = {"ascii": "fbx", "3ds-keyframer": "3ds"}.get(kind, kind)
+    fmt = {"ascii": "fbx", "3ds-keyframer": "3ds", "stl-text": "stl"}.get(kind, kind)
     rng = random.Random(kind)
     for _ in range(300):
         b = bytearray(data)
