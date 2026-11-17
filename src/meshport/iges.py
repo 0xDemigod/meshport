@@ -537,6 +537,19 @@ class _Ruled(Surface):
         return self.corners
 
 
+class _Spline(BSplineSurface):
+    """A B-spline surface of the file whose points (and slopes) are worked out _LIFT_ROWS places at a
+    time when more are asked for at once: each place by the same arithmetic as before, without the
+    tables for all of them together (the mesher asks for 16,384 places at a time)."""
+
+    def evaluate(self, uv, slopes=False):
+        uv = np.asarray(uv, np.float64)
+        if len(uv) <= _LIFT_ROWS:
+            return super().evaluate(uv, slopes)
+        lots = [super(_Spline, self).evaluate(uv[k:k + _LIFT_ROWS], slopes) for k in range(0, len(uv), _LIFT_ROWS)]
+        return tuple(np.concatenate(part) for part in zip(*lots)) if slopes else np.concatenate(lots)
+
+
 class _Surface:
     """A surface of the file: geom is what the mesher takes; at (when the specification gives the
     surface parameters) gives the point at (u, v), and domain is (u0, u1, v0, v1), the whole of it.
@@ -944,7 +957,7 @@ class _Reader:
         _check_knots(kv, pv, nv)
         if not (weights > 0).all():
             raise ValueError("a B-spline surface with a weight that is not above zero")
-        geom = BSplineSurface(pu, pv, points.copy(), ku, kv, None if (weights == weights[0, 0]).all() else weights.copy())
+        geom = _Spline(pu, pv, points.copy(), ku, kv, None if (weights == weights[0, 0]).all() else weights.copy())
         if _straight(points, weights) and not _straight(points.transpose(1, 0, 2), weights.T) and _unbent(points):
             # Straight along its second parameter (a cylinder, a cone, a surface swept along a line, written
             # as a B-spline surface): the mesher lays such a face out as it does those, triangles from side
@@ -1090,7 +1103,7 @@ class _Reader:
                     net[3 * a:3 * a + 4, 3 * b:3 * b + 4, axis] = to_bezier @ (c[axis].T * wide[:, None] * tall[None]) @ to_bezier.T
         ku = np.concatenate([[tu[0]], np.repeat(tu, 3), [tu[-1]]])
         kv = np.concatenate([[tv[0]], np.repeat(tv, 3), [tv[-1]]])
-        geom = BSplineSurface(3, 3, self._placed(placement, net.reshape(-1, 3)).reshape(net.shape), ku, kv)
+        geom = _Spline(3, 3, self._placed(placement, net.reshape(-1, 3)).reshape(net.shape), ku, kv)
         return _Surface(geom, lambda uv: _surface_at(geom, uv), (float(tu[0]), float(tu[-1]), float(tv[0]), float(tv[-1])), own=True)
 
     def _swept(self, pointer: int, placement) -> _Curve:

@@ -1204,6 +1204,30 @@ def globe(rows: int, cols: int):
     return pts, tri[:, ::-1].copy(), owners
 
 
+def test_a_spline_surface_gives_the_same_points_a_few_thousand_at_a_time():
+    """The mesher asks a face's surface for 16,384 places (with their normals) at a time; a spline
+    surface of an IGES file works them out 4,096 at a time, each place by the same arithmetic: the
+    same numbers to the last bit, while what it holds at once is a third or less (on generated-nurbs/
+    sphere_flat at fine that was the reader's peak: 61 MB against gmsh's 57, 53 MB now)."""
+    import tracemalloc
+    net, weights = turned([[7.0, -7.0], [7.0, 0.0], [7.0, 7.0]], [1.0, math.sqrt(0.5), 1.0])
+    ku, kv = [0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 4], [0, 0, 0, 1, 1, 1]
+    lots = iges._Spline(2, 2, net, np.array(ku, float), np.array(kv, float), weights)
+    whole = BSplineSurface(2, 2, net, np.array(ku, float), np.array(kv, float), weights)
+    uv = np.random.default_rng(5).random((16384, 2)) * [4.0, 1.0]
+    for a, b in zip((lots.evaluate(uv), *lots.slopes(uv), *lots.point_normal(uv)),
+                    (whole.evaluate(uv), *whole.slopes(uv), *whole.point_normal(uv))):
+        assert a.tobytes() == b.tobytes()
+    peaks = []
+    for surface in (lots, whole):
+        tracemalloc.start()
+        surface.point_normal(uv)
+        peaks.append(tracemalloc.get_traced_memory()[1])
+        tracemalloc.stop()
+    assert peaks[0] * 3 < peaks[1]   # (control: all 16,384 at once hold three times as much or more)
+    assert lots.evaluate(uv[:10]).tobytes() == whole.evaluate(uv[:10]).tobytes()   # a few: asked for at once, as before
+
+
 def test_faces_are_turned_as_before_with_a_fraction_of_the_memory():
     """Turning a mesh's faces to agree and to face out of the solid gives the same triangles as it did
     at 058ce50, while what it holds at once stays below 100 bytes a triangle (it was over 250:
