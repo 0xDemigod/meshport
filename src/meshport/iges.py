@@ -1273,10 +1273,16 @@ class _Reader:
         """The outer boundary of a face as it runs in its surface's parameters, as one polygon: OUTLINE
         points of each piece, the pieces end to end (one written the other way round is turned), moved
         by whole turns onto the surface's domain where a parameter is an angle that the file counts from
-        another start. None when it has no shape."""
-        pieces = [c.f(c.lo + (c.hi - c.lo) * np.arange(OUTLINE + 1) / OUTLINE)[:, :2] for group in self._groups(pointer) for c in group]
-        if not pieces:
+        another start. With it, how far the polygon runs from the curve: the most any piece's curve stands
+        off the middle of one of its chords. (Between pieces the polygon goes straight on, as the curve
+        does along the edge of a point that files leave out.) None when it has no shape."""
+        curves = [c for group in self._groups(pointer) for c in group]
+        if not curves:
             return None
+        steps = np.arange(2 * OUTLINE + 1) / (2 * OUTLINE)
+        both = [c.f(c.lo + (c.hi - c.lo) * steps)[:, :2] for c in curves]
+        off = max(float(np.linalg.norm(p[1::2] - (p[0:-1:2] + p[2::2]) / 2, axis=1).max()) for p in both)
+        pieces = [p[0::2] for p in both]
         if len(pieces) > 1:  # the first piece is turned when its start, not its end, is where the second one meets it
             a, b = pieces[0], pieces[1]
             if min(_gap(a[0], b[0]), _gap(a[0], b[-1])) < min(_gap(a[-1], b[0]), _gap(a[-1], b[-1])):
@@ -1286,9 +1292,9 @@ class _Reader:
             if _gap(p[-1], end) < _gap(p[0], end):
                 pieces[k] = p[::-1]
         uv = np.concatenate([p[:-1] for p in pieces])
-        if len(uv) < 3 or not np.isfinite(uv).all():
+        if len(uv) < 3 or not np.isfinite(uv).all() or not math.isfinite(off):
             return None
-        return uv + _onto(surface, uv)
+        return uv + _onto(surface, uv), off
 
     def _lifted(self, surface: _Surface, pointer: int) -> list:
         """A boundary given in a surface's parameters, as curves in space: the surface at the curve
@@ -1833,7 +1839,7 @@ class _Reader:
             return True
         every = np.concatenate(loops)
         if face.outline is not None:
-            far = _Reader._far(surface, face.outline, loops[0])
+            far = _Reader._far(surface, *face.outline, loops[0])
             if far is not None:
                 place, enclosed = far
                 # seen from a place outside the face, the face lies within the boundary; from one in it, around it
@@ -1850,17 +1856,18 @@ class _Reader:
         return bool(areas[int(np.argmax(np.abs(areas)))] > 0)
 
     @staticmethod
-    def _far(surface: _Surface, outline: np.ndarray, outer: np.ndarray):
+    def _far(surface: _Surface, outline: np.ndarray, off: float, outer: np.ndarray):
         """(a place of the surface, whether the boundary in the parameters encloses it) for the place
         found furthest from a face's outer boundary, in both its forms (outer: its points in space as
-        cut; outline: in the surface's parameters); None when no place is clearly on one side of both.
+        cut; outline: in the surface's parameters, off: how far that polygon runs from its curve); None
+        when no place is clearly on one side of both.
 
-        Clearly: further from both forms (by their points) than the two are apart, and than their
-        points are apart along each, so that both forms run round it the same way; and in the
-        parameters, further from the outline's points than they are apart, so that the polygon through
-        them encloses it just when the curve does. A point taken a little inside the boundary is not
-        enough: where the curve bends into the face, a polygon through a few of its points runs
-        outside the face, and a file's two forms of one boundary may be a little apart. The places
+        Clearly: further from both forms (the polygons through their points) than the two are apart,
+        so that both run round it the same way; and in the parameters, further from the outline than
+        it runs from its curve, so that the polygon encloses it just when the curve does. A point taken
+        a little inside the boundary is not enough: where the curve bends into the face, a polygon
+        through a few of its points runs outside the face, and a file's two forms of one boundary may
+        be a little apart. The places
         looked at lie inside the domain, off its edges, where each place has one pair of parameters."""
         u0, u1, v0, v1 = surface.domain
         us = u0 + (u1 - u0) * (np.arange(SIDE_ROWS) + 0.5) / SIDE_ROWS
@@ -1869,9 +1876,9 @@ class _Reader:
         places, lifted = surface.at(grid), surface.at(outline)
         if not (np.isfinite(places).all() and np.isfinite(lifted).all()):
             return None
-        far = np.minimum(_clearance(places, outer), _clearance(places, lifted))
-        apart = float(_clearance(lifted, outer).max()) + max(_longest_step(outer), _longest_step(lifted))
-        clear = (far > apart) & (_clearance(grid, outline) > _longest_step(outline))
+        far = np.minimum(_off_loop(places, outer), _off_loop(places, lifted))
+        apart = max(float(_off_loop(lifted, outer).max()), float(_off_loop(outer, lifted).max()))
+        clear = (far > apart) & (_off_loop(grid, outline) > off)
         if not clear.any():
             return None
         best = int(np.argmax(np.where(clear, far, -1.0)))
@@ -2327,24 +2334,18 @@ def _onto(surface: _Surface, uv: np.ndarray) -> np.ndarray:
     return shift
 
 
-def _clearance(points: np.ndarray, others: np.ndarray) -> np.ndarray:
-    """For each point, how far the nearest of others is (both about the others' middle, so that far
-    from the origin no digits are lost; in lots that keep the table of distances small)."""
-    middle = others.mean(0)
-    p, q = points - middle, others - middle
-    qq = np.einsum("ij,ij->i", q, q)
-    out = np.empty(len(p))
-    rows = max(1, _LOT // max(len(q), 1))
-    for k in range(0, len(p), rows):
-        a = p[k:k + rows]
-        d2 = np.einsum("ij,ij->i", a, a)[:, None] + qq[None, :] - 2.0 * (a @ q.T)
-        out[k:k + rows] = np.sqrt(np.maximum(d2.min(axis=1), 0.0))
+def _off_loop(points: np.ndarray, loop: np.ndarray) -> np.ndarray:
+    """For each point, how far it is from the closed polygon through the loop's points (in lots that
+    keep the table of points by sides small)."""
+    step = np.roll(loop, -1, axis=0) - loop
+    len2 = np.maximum(np.einsum("ij,ij->i", step, step), 1e-300)
+    out = np.empty(len(points))
+    rows = max(1, _LOT // max(len(loop), 1))
+    for k in range(0, len(points), rows):
+        d = points[k:k + rows, None, :] - loop[None]
+        along = np.clip(np.einsum("pij,ij->pi", d, step) / len2, 0.0, 1.0)
+        out[k:k + rows] = np.linalg.norm(d - along[:, :, None] * step, axis=2).min(axis=1)
     return out
-
-
-def _longest_step(loop: np.ndarray) -> float:
-    """The longest step between neighbouring points of a closed loop."""
-    return float(np.linalg.norm(np.roll(loop, -1, axis=0) - loop, axis=1).max())
 
 
 def _straight(points: np.ndarray, weights: np.ndarray) -> bool:

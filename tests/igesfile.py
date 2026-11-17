@@ -460,6 +460,22 @@ def ball_sliver(w: IgesWriter, radius: float = 7.0, low: float = 0.7, high: floa
     return w.trimmed(side, w.on_surface(side, in_space, in_uv, prefer=prefer), **more), area
 
 
+def ball_eighth(w: IgesWriter, radius: float = 7.0, start: float = 0.3, **more) -> tuple:
+    """An eighth of a sphere, the whole of a surface of revolution (120) of a quarter circle from the
+    equator up to the pole, turned a quarter turn from start: its boundary in space is three quarter
+    circles, in the surface's parameters three lines, the pole's own edge left out as files leave it
+    (the boundary jumps along the line of the pole). Gives (the face, its area)."""
+    quarter = w.arc((0.0, 0.0), (radius, 0.0), (0.0, radius), matrix=w.matrix(IN_XZ))
+    end = start + math.pi / 2
+    side = w.revolution(w.line((0.0, 0.0, 0.0), (0.0, 0.0, 1.0)), quarter, start, end)
+    rim = w.arc((0.0, 0.0), (radius * math.cos(start), radius * math.sin(start)), (radius * math.cos(end), radius * math.sin(end)))
+    ups = [w.arc((0.0, 0.0), (radius, 0.0), (0.0, radius), matrix=w.matrix(about_z(IN_XZ, v))) for v in (start, end)]
+    pole = math.pi / 2
+    in_uv = w.composite([w.line((0.0, start, 0.0), (0.0, end, 0.0)), w.line((0.0, end, 0.0), (pole, end, 0.0)),
+                         w.line((pole, start, 0.0), (0.0, start, 0.0))])
+    return w.trimmed(side, w.on_surface(side, w.composite([rim, ups[1], ups[0]]), in_uv), **more), math.pi * radius * radius / 2
+
+
 def cone(w: IgesWriter, radius: float = 6.0, height: float = 10.0, tip: float = 0.0, **more) -> list:
     """A line from the rim to the tip, turned about the z axis, and a disc: volume pi r^2 h / 3. tip:
     how far from the axis the line ends (a file's numbers put it there to the last digit or not).

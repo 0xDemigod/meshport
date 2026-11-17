@@ -17,6 +17,7 @@ from igesfile import (
     TWO_PI,
     D,
     IgesWriter,
+    ball_eighth,
     ball_part,
     ball_sliver,
     ball_window,
@@ -772,6 +773,21 @@ def test_a_small_face_of_a_sphere_is_meshed_on_its_own_side(detail, how, monkeyp
     assert other == pytest.approx(rest, rel=2e-3) and rest > 10 * exact
 
 
+@pytest.mark.parametrize("detail", ["coarse", "normal", "fine"])
+def test_an_eighth_of_a_sphere_whose_boundary_leaves_out_its_pole(detail, monkeypatch):
+    """A face that is the whole of its surface of revolution, an eighth of a sphere, its boundary in the
+    parameters leaving out the pole's own edge (it jumps along the line of the pole, as files write
+    it). The polygon through that boundary there is one long straight step, which is the curve itself
+    (the line of the pole), and does not make the face's every place too near its boundary to tell
+    its side by (as a place's distance to the polygon against the polygon's longest step did)."""
+    w = IgesWriter()
+    _, exact = ball_eighth(w)
+    tri = meshes(iges.read(w.file(), detail=detail))
+    assert len(tri) == 1 and area(tri[0]) == pytest.approx(exact, rel=2e-3)
+    monkeypatch.setattr(iges._Reader, "_side", staticmethod(lambda face, segs: False))  # control: the other side
+    assert area(meshes(iges.read(w.file(), detail=detail))[0]) == pytest.approx(7 * exact, rel=2e-3)
+
+
 def enclosed_area(at, loops: list, rows: int = 160) -> float:
     """The area of a surface (at: its point at (u, v)) over the part of its parameters that the loops
     (polygons there) enclose, even-odd: rows across u, each summed along v by Gauss's three points."""
@@ -837,8 +853,8 @@ def faces_against_their_boundaries(data: bytes, detail: str, monkeypatch) -> lis
 @pytest.mark.parametrize("make, how", [(ball_part, {"upper": True}), (ball_part, {"upper": False}), (ball_sliver, {}),
                                        (ball_sliver, {"bent": False}), (ball_sliver, {"turned": True}), (spline_ball, {}),
                                        (spline_ball_notched, {"fold": False}), (spline_torus, {}), (spline_ball_eighth, {}),
-                                       (spline_cone_cap, {})],
-                         ids=["upper", "lower", "sliver", "level", "turned", "ball", "notched", "torus", "eighth", "cone_cap"])
+                                       (spline_cone_cap, {}), (ball_eighth, {})],
+                         ids=["upper", "lower", "sliver", "level", "turned", "ball", "notched", "torus", "eighth", "cone_cap", "eighth_120"])
 def test_every_face_covers_what_its_boundary_encloses_in_its_parameters(make, how, monkeypatch):
     """Every face whose boundary the file gives in its surface's parameters is meshed over the area that
     boundary encloses there, within 1%; on a closed surface the other side of the same boundary is far
