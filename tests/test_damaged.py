@@ -30,6 +30,7 @@ def _samples(scene):
             "gltf": meshport.write(scene, "gltf"), "3ds": meshport.write(scene, "3ds"), "3ds-keyframer": _keyed_3ds(),
             "ascii": write_ascii(fbx._Writer(scene).records()).encode(), "stl": meshport.write(scene, "stl"), "3mf": meshport.write(scene, "3mf"), "ply": meshport.write(scene, "ply"),
             "off": meshport.write(scene, "off"), "ply-ascii": _ply_ascii(meshport.write(scene, "off")),
+            "dae": meshport.write(scene, "dae"),
             "stl-text": _stl_text(meshport.write(scene, "stl"))}
 
 
@@ -50,7 +51,8 @@ def _stl_text(data: bytes) -> bytes:
     return f"solid fuzz\n{facets}endsolid fuzz\n".encode()
 
 
-@pytest.mark.parametrize("kind", ["fbx", "glb", "gltf", "ascii", "3ds", "3ds-keyframer", "stl", "stl-text", "3mf", "ply", "ply-ascii", "off"])
+@pytest.mark.parametrize("kind", ["fbx", "glb", "gltf", "ascii", "3ds", "3ds-keyframer", "stl", "stl-text", "3mf", "ply", "ply-ascii", "off",
+                                  "dae"])
 def test_corrupted_files_raise_meshport_error(scene, kind):
     data = _samples(scene)[kind]
     fmt = {"ascii": "fbx", "3ds-keyframer": "3ds", "stl-text": "stl", "ply-ascii": "ply"}.get(kind, kind)

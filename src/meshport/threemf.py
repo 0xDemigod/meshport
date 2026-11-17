@@ -85,7 +85,7 @@ def read(data: bytes, base_dir: str | os.PathLike | None = None) -> Scene:
     try:
         return _Reader(_Package(data)).scene()
     except (zipfile.BadZipFile, zlib.error, EOFError, NotImplementedError, RuntimeError, ET.ParseError, expat.ExpatError,
-            UnicodeError, *DAMAGED) as e:
+            UnicodeError, LookupError, *DAMAGED) as e:
         if isinstance(e, MemoryError):
             raise MeshportError("This 3MF file is too big to read in the memory there is") from None
         raise MeshportError(f"This 3MF file is damaged ({type(e).__name__}: {e})") from None

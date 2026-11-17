@@ -33,7 +33,7 @@ FORMATS = {"fbx": "FBX", "glb": "glTF binary", "gltf": "glTF", "3ds": "Autodesk 
            "blend": "Blender (read only)", "obj": "Wavefront OBJ", "step": "STEP (read only)", "stp": "STEP (read only)",
            "brep": "OpenCASCADE BREP (read only)", "brp": "OpenCASCADE BREP (read only)", "igs": "IGES (read only)",
            "iges": "IGES (read only)", "stl": "STL", "3mf": "3D Manufacturing Format", "ply": "PLY",
-           "off": "OFF"}
+           "off": "OFF", "dae": "COLLADA"}
 _USD = ("usd", "usda", "usdc", "usdz")
 _CAD = ("step", "stp", "brep", "brp", "igs", "iges")  # exact shapes, made into triangles as closely as the detail asked for
 
@@ -85,6 +85,9 @@ def _module(fmt: str):
     if fmt == "off":
         from . import off
         return off
+    if fmt == "dae":
+        from . import dae
+        return dae
     raise MeshportError(f"meshport doesn't handle .{fmt} files (it handles {', '.join(FORMATS)})")
 
 
@@ -131,6 +134,8 @@ def _sniff(data: bytes) -> str | None:
         return "fbx"
     if head.startswith(b"{") and b'"asset"' in data[:1 << 16]:
         return "gltf"
+    if head.startswith(b"<") and b"<COLLADA" in head:
+        return "dae"
     if stl(data):  # text STL
         return "stl"
     from .off import detect as off
@@ -158,7 +163,7 @@ def read(data: bytes, fmt: str | None = None, base_dir: str | os.PathLike | None
 
 
 def write(scene: Scene, fmt: str, ascii: bool = False) -> bytes:
-    """File bytes. 3DS and USD layers (other than .usdz) only name their textures: save()
+    """File bytes. 3DS, COLLADA and USD layers (other than .usdz) only name their textures: save()
     writes them next to the file. ascii=True writes FBX as text instead of binary."""
     fmt = fmt.lower().lstrip(".")
     if ascii and fmt != "fbx":
@@ -192,8 +197,8 @@ def load(path: str | os.PathLike, fmt: str | None = None, detail: str | None = N
 
 def save(scene: Scene, path: str | os.PathLike, fmt: str | None = None, ascii: bool = False) -> list[Path]:
     """Write a file; the format comes from the extension unless given. Returns every file
-    written (OBJ also writes a .mtl and textures next to it, 3DS its textures, and USD other
-    than .usdz its textures in a textures folder). ascii=True writes FBX as text."""
+    written (OBJ also writes a .mtl and textures next to it, 3DS and COLLADA their textures, and
+    USD other than .usdz its textures in a textures folder). ascii=True writes FBX as text."""
     path = Path(path)
     fmt = (fmt or path.suffix).lower().lstrip(".")
     if ascii and fmt != "fbx":
@@ -213,5 +218,8 @@ def save(scene: Scene, path: str | os.PathLike, fmt: str | None = None, ascii: b
     if fmt == "3mf":
         from . import threemf
         return threemf.write_file(scene, path)
+    if fmt == "dae":
+        from . import dae
+        return dae.write_file(scene, path)
     path.write_bytes(write(scene, fmt, ascii))
     return [path]
