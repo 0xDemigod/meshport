@@ -18,6 +18,7 @@ from igesfile import (
     D,
     IgesWriter,
     ball_part,
+    ball_sliver,
     ball_window,
     bounded_box,
     bounded_spline_cone,
@@ -744,6 +745,110 @@ def test_a_face_of_a_sphere_lies_on_the_side_its_parameters_enclose(backwards, m
     monkeypatch.setattr(iges._Reader, "_side", staticmethod(lambda face, segs: True))
     sides = [area(meshes(iges.read(made(ball_window, backwards=way)))[0]) for way in (False, True)]
     assert sorted(sides) == pytest.approx([window, 4 * math.pi * 49.0 - window], rel=2e-3)
+
+
+@pytest.mark.parametrize("detail", ["coarse", "normal", "fine"])
+@pytest.mark.parametrize("how", [{"bent": True}, {"bent": False, "apart": 0.005}, {"bent": True, "turned": True},
+                                 {"bent": True, "turned": True, "prefer": 1}, {"bent": False}],
+                         ids=["bent", "apart", "turned", "turned_preferred", "plain"])
+def test_a_small_face_of_a_sphere_is_meshed_on_its_own_side(detail, how, monkeypatch):
+    """A small face of a sphere written as a surface of revolution, its boundary given both in space
+    and in the sphere's parameters. Which side of the boundary is the face is told by the boundary in
+    the parameters; a point taken a little inside it there (the reader's way until this test) can lie
+    outside the face: where the curve there bends into the face, a polygon through a few of its points
+    runs outside the face ("bent"), and where the file draws it a little further out than the curve in
+    space ("apart"). And the angle up the half circle the sphere is turned from may be counted from
+    the circle's own start, as the specification counts an arc's angle ("turned": a whole turn on),
+    also where the file says to take the boundary from the parameters ("turned_preferred"). The face
+    must come out as itself, not as the rest of the sphere."""
+    w = IgesWriter()
+    _, exact = ball_sliver(w, **how)
+    rest = 4 * math.pi * 49.0 - exact
+    tri = meshes(iges.read(w.file(), detail=detail))
+    assert len(tri) == 1 and area(tri[0]) == pytest.approx(exact, rel=2e-3)
+    # control: the other side of the same boundary is the rest of the sphere, which the check tells apart
+    monkeypatch.setattr(iges._Reader, "_side", staticmethod(lambda face, segs: False))
+    other = area(meshes(iges.read(w.file(), detail=detail))[0])
+    assert other == pytest.approx(rest, rel=2e-3) and rest > 10 * exact
+
+
+def enclosed_area(at, loops: list, rows: int = 160) -> float:
+    """The area of a surface (at: its point at (u, v)) over the part of its parameters that the loops
+    (polygons there) enclose, even-odd: rows across u, each summed along v by Gauss's three points."""
+    a = np.concatenate(loops)
+    b = np.concatenate([np.roll(p, -1, axis=0) for p in loops])
+    lo, hi = a.min(0), a.max(0)
+    h = (hi[0] - lo[0]) / rows
+    total = 0.0
+    gx, gw = np.array([-math.sqrt(0.6), 0.0, math.sqrt(0.6)]), np.array([5 / 9, 8 / 9, 5 / 9])
+    du, dv = 1e-6 * (hi[0] - lo[0]), 1e-6 * (hi[1] - lo[1])
+    for u in lo[0] + (np.arange(rows) + 0.5) * h:
+        cut = (a[:, 0] <= u) != (b[:, 0] <= u)
+        v = np.sort(a[cut, 1] + (u - a[cut, 0]) * (b[cut, 1] - a[cut, 1]) / (b[cut, 0] - a[cut, 0]))
+        for v0, v1 in zip(v[0::2], v[1::2]):
+            pieces = max(1, math.ceil((v1 - v0) / ((hi[1] - lo[1]) / 48)))
+            s = v0 + (v1 - v0) * (np.arange(pieces)[:, None] + (gx + 1) / 2) / pieces
+            pts = np.stack([np.full(s.size, u), s.ravel()], axis=1)
+            su = (at(pts + [du, 0.0]) - at(pts - [du, 0.0])) / (2 * du)
+            sv = (at(pts + [0.0, dv]) - at(pts - [0.0, dv])) / (2 * dv)
+            total += h * (v1 - v0) / pieces / 2 * float((np.linalg.norm(np.cross(su, sv), axis=1) * np.tile(gw, pieces)).sum())
+    return total
+
+
+def faces_against_their_boundaries(data: bytes, detail: str, monkeypatch) -> list:
+    """(meshed area, the area its boundaries enclose in its surface's parameters) for every face whose
+    boundaries the file gives there: worked out from the file's own curves there and its surface,
+    apart from how the reader lays the face out. The guard against a closed mesh of the wrong shape,
+    which no count of open edges finds. (Not for a boundary written more than once round its surface's
+    parameters, as gmsh writes some faces that reach round a seam: its polygon there crosses itself.)"""
+    loops: dict = {}
+    got: list = []
+    real_boundary, real_mesh = iges._Reader._boundary, iges._Reader._mesh
+
+    def boundary(self, face, number, pointer, edges):
+        flat = iges._int(self.file.fields(self.file.at(pointer))[2])
+        if flat and face.surface.at is not None and face.surface.domain is not None:
+            pieces = [c.f(np.linspace(c.lo, c.hi, 33))[:, :2] for group in self._groups(flat) for c in group]
+            for k in range(1, len(pieces)):  # end to end
+                if np.linalg.norm(pieces[k][-1] - pieces[k - 1][-1]) < np.linalg.norm(pieces[k][0] - pieces[k - 1][-1]):
+                    pieces[k] = pieces[k][::-1]
+            uv = np.concatenate([p[:-1] for p in pieces])
+            ends = np.array(face.surface.domain).reshape(2, 2)
+            for c in (0, 1):  # an angle counted from another start: a whole turn back onto the domain
+                uv[:, c] += TWO_PI * round((ends[c].sum() - uv[:, c].min() - uv[:, c].max()) / (2 * TWO_PI))
+            loops.setdefault(id(face), (face, []))[1].append(uv)
+        return real_boundary(self, face, number, pointer, edges)
+
+    def mesh(self, faces, edges, members, q, flat_uses=None):
+        positions, tri, owners = out = real_mesh(self, faces, edges, members, q, flat_uses)
+        for number in members:
+            face = faces[number]
+            if id(face) in loops:
+                got.append((area(positions[tri[owners == number]]), enclosed_area(face.surface.at, loops[id(face)][1])))
+        return out
+
+    monkeypatch.setattr(iges._Reader, "_boundary", boundary)
+    monkeypatch.setattr(iges._Reader, "_mesh", mesh)
+    iges.read(data, detail=detail)
+    monkeypatch.undo()
+    return got
+
+
+@pytest.mark.parametrize("make, how", [(ball_part, {"upper": True}), (ball_part, {"upper": False}), (ball_sliver, {}),
+                                       (ball_sliver, {"bent": False}), (ball_sliver, {"turned": True}), (spline_ball, {}),
+                                       (spline_ball_notched, {"fold": False}), (spline_torus, {}), (spline_ball_eighth, {}),
+                                       (spline_cone_cap, {})],
+                         ids=["upper", "lower", "sliver", "level", "turned", "ball", "notched", "torus", "eighth", "cone_cap"])
+def test_every_face_covers_what_its_boundary_encloses_in_its_parameters(make, how, monkeypatch):
+    """Every face whose boundary the file gives in its surface's parameters is meshed over the area that
+    boundary encloses there, within 1%; on a closed surface the other side of the same boundary is far
+    from it (the check could fail). Control: a sphere's face turned to its other side is caught."""
+    got = faces_against_their_boundaries(made(make, **how), "normal", monkeypatch)
+    assert got and all(abs(meshed - inside) <= 0.01 * inside for meshed, inside in got)
+    if make is ball_sliver:
+        monkeypatch.setattr(iges._Reader, "_side", staticmethod(lambda face, segs: False))
+        wrong = faces_against_their_boundaries(made(make, **how), "normal", monkeypatch)
+        assert any(abs(meshed - inside) > 0.01 * inside for meshed, inside in wrong)
 
 
 @pytest.mark.parametrize("tip", [0.0, -1.6e-10, 1e-10])

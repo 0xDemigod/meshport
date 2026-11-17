@@ -401,6 +401,65 @@ def ball_window(w: IgesWriter, radius: float = 7.0, up=(0.2, 0.9), round_=(0.5, 
     return w.face(side, [loop[::-1] if backwards else loop], **more)
 
 
+def _great(radius: float, low: float, round_) -> tuple:
+    """The great circle through the points of a sphere at height low (an angle up from the equator) on
+    the two angles round: its plane's normal, and its height above the equator at an angle round."""
+    a, b = (np.array([math.cos(low) * math.cos(v), math.cos(low) * math.sin(v), math.sin(low)]) for v in round_)
+    n = unit(np.cross(a, b))
+
+    def height(v):
+        return np.arctan(-(n[0] * np.cos(v) + n[1] * np.sin(v)) / n[2])
+    return n, height
+
+
+def ball_sliver(w: IgesWriter, radius: float = 7.0, low: float = 0.7, high: float = 1.3, round_=(0.5, 2.5), bent: bool = True,
+                apart: float = 0.0, turned: bool = False, prefer: int | None = None, **more) -> tuple:
+    """A small face of a sphere written as a surface of revolution (120): between the level high (an
+    angle up from the equator) and, below it, the great circle through the points at height low on
+    the two angles round (bent), or the level low itself (not bent), between those two angles round.
+    Its boundary is given in space (arcs) and in the sphere's parameters (u the angle up, v the angle
+    round). The great circle rises between its ends towards the level above it: in the parameters it
+    bends into the face, so a polygon through a few of its points runs outside the face along it.
+    apart: the boundary in the parameters drawn that much further out all round (in u and in v) than
+    the one in space, where the face is. turned: the angle up counted there as the specification
+    counts a circular arc's angle, from 0 to 2 pi at its start (the half circle the sphere is turned
+    from starts at 3 pi / 2, not at -pi / 2). prefer: which form the file says to use (1: the one
+    in the parameters). Gives (the face, its area)."""
+    side = ball(w, radius)
+    v0, v1 = round_
+    rim = radius * math.cos(high)
+    top = w.arc((0.0, 0.0), (rim * math.cos(v0), rim * math.sin(v0)), (rim * math.cos(v1), rim * math.sin(v1)), z=radius * math.sin(high))
+    ups = [w.arc((0.0, 0.0), (radius * math.cos(low), radius * math.sin(low)), (radius * math.cos(high), radius * math.sin(high)),
+                 matrix=w.matrix(about_z(IN_XZ, v))) for v in round_]
+    n, height = _great(radius, low, round_)
+    if bent:
+        a = np.array([math.cos(low) * math.cos(v0), math.cos(low) * math.sin(v0), math.sin(low)])
+        e2 = np.cross(n, a)
+        b = np.array([math.cos(low) * math.cos(v1), math.cos(low) * math.sin(v1), math.sin(low)])
+        turn = math.atan2(float(b @ e2), float(b @ a))
+        rows = np.column_stack([a, e2, n, np.zeros(3)])  # the great circle's plane: x along a, z its normal
+        bottom = w.arc((0.0, 0.0), (radius, 0.0), (radius * math.cos(turn), radius * math.sin(turn)), matrix=w.matrix(rows))
+        vs = np.linspace(v0 - apart, v1 + apart, 65)
+        shift = TWO_PI if turned else 0.0
+        under = w.bspline_curve(1, np.column_stack([height(vs) - apart + shift, vs, np.zeros(len(vs))]), [0.0, *range(len(vs)), len(vs) - 1.0])
+        corner0, corner1 = float(height(v0 - apart)) - apart + shift, float(height(v1 + apart)) - apart + shift
+        vv = np.linspace(v0, v1, 20001)
+        area = radius ** 2 * float(np.mean(math.sin(high) - np.sin(height(vv)))) * (v1 - v0)
+    else:
+        rim_low = radius * math.cos(low)
+        bottom = w.arc((0.0, 0.0), (rim_low * math.cos(v0), rim_low * math.sin(v0)), (rim_low * math.cos(v1), rim_low * math.sin(v1)),
+                       z=radius * math.sin(low))
+        shift = TWO_PI if turned else 0.0
+        corner0 = corner1 = low - apart + shift
+        under = w.line((corner0, v0 - apart, 0.0), (corner1, v1 + apart, 0.0))
+        area = radius ** 2 * (math.sin(high) - math.sin(low)) * (v1 - v0)
+    up, lo_v, hi_v = high + apart + shift, v0 - apart, v1 + apart
+    in_uv = w.composite([under, w.line((corner1, hi_v, 0.0), (up, hi_v, 0.0)), w.line((up, hi_v, 0.0), (up, lo_v, 0.0)),
+                         w.line((up, lo_v, 0.0), (corner0, lo_v, 0.0))])
+    in_space = w.composite([bottom, ups[1], top, ups[0]])
+    return w.trimmed(side, w.on_surface(side, in_space, in_uv, prefer=prefer), **more), area
+
+
 def cone(w: IgesWriter, radius: float = 6.0, height: float = 10.0, tip: float = 0.0, **more) -> list:
     """A line from the rim to the tip, turned about the z axis, and a disc: volume pi r^2 h / 3. tip:
     how far from the axis the line ends (a file's numbers put it there to the last digit or not).

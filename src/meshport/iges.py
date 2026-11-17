@@ -127,6 +127,8 @@ _ENTITIES = {
 _FACES = (143, 144, 186, 408, 510, 514)  # what is shown as faces, solids or placed subfigures
 _ALONE = (108, 114, 118, 120, 122, 128, 140, 190, 192, 194, 196, 198)  # surfaces: read as the surface of a trimmed one only
 _FRACTIONS = np.array([0.0, 0.25, 0.5, 0.75, 1.0])  # where along an edge it is looked at to tell it from another
+OUTLINE = 32              # points of each piece of a boundary in its surface's parameters, where one side of it is chosen
+SIDE_ROWS = 16            # places looked at for a sphere's face's side: this many rows of its parameters, twice as many across
 
 
 def _unread(what: str) -> MeshportError:
@@ -538,11 +540,13 @@ class _Ruled(Surface):
 class _Surface:
     """A surface of the file: geom is what the mesher takes; at (when the specification gives the
     surface parameters) gives the point at (u, v), and domain is (u0, u1, v0, v1), the whole of it.
-    own: the file's parameters are the ones geom itself goes by."""
-    __slots__ = ("at", "domain", "geom", "own")
+    own: the file's parameters are the ones geom itself goes by. turns: for each parameter that is an
+    angle (a circle's, or a turn about an axis), the whole turn (else 0): a file may count such an
+    angle from another start, a whole turn away from the domain."""
+    __slots__ = ("at", "domain", "geom", "own", "turns")
 
-    def __init__(self, geom, at=None, domain=None, own: bool = False):
-        self.geom, self.at, self.domain, self.own = geom, at, domain, own
+    def __init__(self, geom, at=None, domain=None, own: bool = False, turns=(0.0, 0.0)):
+        self.geom, self.at, self.domain, self.own, self.turns = geom, at, domain, own, turns
 
 
 class _Edge:
@@ -563,11 +567,11 @@ class _Edge:
 
 
 class _Face:
-    __slots__ = ("colour", "entity", "flip", "inside", "loops", "loose", "name", "same", "surface")
+    __slots__ = ("colour", "entity", "flip", "loops", "loose", "name", "outline", "same", "surface")
 
     def __init__(self, surface: _Surface, entity: int, colour, name: str):
         self.surface, self.entity, self.colour, self.name = surface, entity, colour, name
-        self.inside = None  # a point of the face, where one is known and needed (on a sphere)
+        self.outline = None  # the outer boundary in the surface's parameters, where the file gives it and it is needed (on a sphere)
         self.loops: list = []  # each a list of (edge number, whether the loop runs the way the edge does)
         self.loose: list = []  # corners that are a bound by themselves (the tip of a cone, in a solid with topology)
         # in a solid with topology: whether the face's loops run with the face on their left as the mesher's
@@ -1154,7 +1158,9 @@ class _Reader:
                     geom = Torus(frame(o + h * z, z, out), away, radius)
         if geom is None:
             geom = Revolution(curve, o, z)
-        return _Surface(geom, at, (raw.lo, raw.hi, start, min(end, start + TWO_PI)))  # (a whole turn at most is the whole of it)
+        # (a whole turn at most is the whole of it; the angle about the axis, and a circular arc's own, may be counted from
+        # another start: the specification starts an arc's at 0 to 2 pi, this reader where the arc starts, -pi to pi)
+        return _Surface(geom, at, (raw.lo, raw.hi, start, min(end, start + TWO_PI)), turns=(TWO_PI if raw.kind == "arc" else 0.0, TWO_PI))
 
     def _surface_122(self, i: int, placement) -> _Surface:
         f = self.file.fields(i)
@@ -1212,7 +1218,7 @@ class _Reader:
         lifted = self._lifted(surface, flat) if flat and surface.at is not None else None
         groups = self._groups(solid) if solid else None
         if lifted is not None and not face.loops and surface.geom.kind == "sphere":
-            face.inside = self._within(surface, flat)
+            face.outline = self._outline(surface, flat)
         if lifted is not None and groups is not None:
             # Both forms: the one the file prefers (the curve in space when it has no preference), unless
             # that one is at fault and the other is not. At fault is a boundary whose pieces don't meet
@@ -1263,36 +1269,40 @@ class _Reader:
             out[k] = [flats[j]] * len(groups[k])
         return out
 
-    def _within(self, surface: _Surface, pointer: int):
-        """A point of the face whose outer boundary this is, from the boundary as it runs in the surface's
-        parameters: a little to the inside of the middle of one of its longer stretches. None when
-        none is found."""
-        uv = np.concatenate([c.f(c.lo + (c.hi - c.lo) * np.arange(8) / 8)[:, :2] for group in self._groups(pointer) for c in group])
+    def _outline(self, surface: _Surface, pointer: int):
+        """The outer boundary of a face as it runs in its surface's parameters, as one polygon: OUTLINE
+        points of each piece, the pieces end to end (one written the other way round is turned), moved
+        by whole turns onto the surface's domain where a parameter is an angle that the file counts from
+        another start. None when it has no shape."""
+        pieces = [c.f(c.lo + (c.hi - c.lo) * np.arange(OUTLINE + 1) / OUTLINE)[:, :2] for group in self._groups(pointer) for c in group]
+        if not pieces:
+            return None
+        if len(pieces) > 1:  # the first piece is turned when its start, not its end, is where the second one meets it
+            a, b = pieces[0], pieces[1]
+            if min(_gap(a[0], b[0]), _gap(a[0], b[-1])) < min(_gap(a[-1], b[0]), _gap(a[-1], b[-1])):
+                pieces[0] = a[::-1]
+        for k in range(1, len(pieces)):
+            end, p = pieces[k - 1][-1], pieces[k]
+            if _gap(p[-1], end) < _gap(p[0], end):
+                pieces[k] = p[::-1]
+        uv = np.concatenate([p[:-1] for p in pieces])
         if len(uv) < 3 or not np.isfinite(uv).all():
             return None
-        step = np.roll(uv, -1, axis=0) - uv
-        length = np.linalg.norm(step, axis=1)
-        turn = 1.0 if _area(uv) > 0 else -1.0
-        for k in np.argsort(-length)[:8]:
-            if not length[k] > 0:
-                break
-            inward = turn * np.array([-step[k, 1], step[k, 0]]) / length[k]
-            for share in (1e-2, 1e-3, 1e-4):
-                at = (uv[k] + uv[(k + 1) % len(uv)]) / 2 + inward * share * float(length.max())
-                if _inside(at, uv):
-                    point = surface.at(at[None])[0]
-                    return point if np.isfinite(point).all() else None
-        return None
+        return uv + _onto(surface, uv)
 
     def _lifted(self, surface: _Surface, pointer: int) -> list:
-        """A boundary given in a surface's parameters, as curves in space: the surface at the curve."""
+        """A boundary given in a surface's parameters, as curves in space: the surface at the curve
+        (moved by whole turns onto the domain, where the file counts an angle from another start)."""
         at = surface.at
         groups = []
-        for group in self._groups(pointer):
+        whole = self._groups(pointer)
+        looks = [c.looked(9)[:, :2] for group in whole for c in group]
+        shift = _onto(surface, np.concatenate(looks)) if looks else np.zeros(2)
+        for group in whole:
             pieces = []
             for c in group:
                 def lifted(t, c=c):
-                    return at(c.f(t)[:, :2])
+                    return at(c.f(t)[:, :2] + shift) if shift.any() else at(c.f(t)[:, :2])
                 pieces.append(_Curve(lifted, c.lo, c.hi, marks=np.linspace(c.lo, c.hi, 9) if c.marks is None else c.marks))
             groups.append(pieces)
         return groups
@@ -1807,10 +1817,12 @@ class _Reader:
     def _side(face: _Face, segs: list) -> bool:
         """Whether a face's boundary runs with the face on its left, seen from outside. It matters on
         a sphere, where a closed curve has the sphere on both its sides. An IGES face is the part of
-        its surface's parameters that its boundary encloses. So a point that the boundary encloses in
-        those parameters is in the face (found when the file gives the boundary that way); and the
-        face never reaches over the line where the parameters begin and end (a boundary may run along
-        that line, not across it), so a point of that line that is not on the boundary is outside it."""
+        its surface's parameters that its boundary encloses. So where the file gives the outer boundary
+        that way, a place of the sphere well away from that boundary is in the face or not as the
+        boundary there encloses its parameters or not; seen from that place, the boundary runs round
+        the face the one way or the other (see _far). Else: the face never reaches over the line where
+        the parameters begin and end (a boundary may run along that line, not across it), so a point of
+        that line that is not on the boundary is outside it."""
         surface = face.surface
         s = surface.geom
         if s.kind != "sphere" or surface.at is None or surface.domain is None or not segs:
@@ -1820,12 +1832,12 @@ class _Reader:
         if not loops:
             return True
         every = np.concatenate(loops)
-        if face.inside is not None:  # seen from the far side of the sphere: is the point inside the outer boundary?
-            away = -(face.inside - s.o) / s.r
-            if float(np.linalg.norm(every - (s.o + s.r * away), axis=1).min()) > 1e-3 * s.r:
-                chart = _Stereo(s, away)
-                outer = chart.points(loops[0])
-                return (_area(outer) > 0) == bool(_inside(chart.points(face.inside[None])[0], outer))
+        if face.outline is not None:
+            far = _Reader._far(surface, face.outline, loops[0])
+            if far is not None:
+                place, enclosed = far
+                # seen from a place outside the face, the face lies within the boundary; from one in it, around it
+                return bool(_area(_Stereo(s, (place - s.o) / s.r).points(loops[0])) > 0) != enclosed
         u0, u1, v0, _ = surface.domain
         us = np.linspace(u0, u1, 33)
         seam = surface.at(np.stack([us, np.full(len(us), v0)], axis=1))
@@ -1836,6 +1848,34 @@ class _Reader:
         chart = _Stereo(s, (seam[best] - s.o) / s.r)
         areas = [_area(chart.points(loop)) for loop in loops]
         return bool(areas[int(np.argmax(np.abs(areas)))] > 0)
+
+    @staticmethod
+    def _far(surface: _Surface, outline: np.ndarray, outer: np.ndarray):
+        """(a place of the surface, whether the boundary in the parameters encloses it) for the place
+        found furthest from a face's outer boundary, in both its forms (outer: its points in space as
+        cut; outline: in the surface's parameters); None when no place is clearly on one side of both.
+
+        Clearly: further from both forms (by their points) than the two are apart, and than their
+        points are apart along each, so that both forms run round it the same way; and in the
+        parameters, further from the outline's points than they are apart, so that the polygon through
+        them encloses it just when the curve does. A point taken a little inside the boundary is not
+        enough: where the curve bends into the face, a polygon through a few of its points runs
+        outside the face, and a file's two forms of one boundary may be a little apart. The places
+        looked at lie inside the domain, off its edges, where each place has one pair of parameters."""
+        u0, u1, v0, v1 = surface.domain
+        us = u0 + (u1 - u0) * (np.arange(SIDE_ROWS) + 0.5) / SIDE_ROWS
+        vs = v0 + (v1 - v0) * (np.arange(2 * SIDE_ROWS) + 0.5) / (2 * SIDE_ROWS)
+        grid = np.stack(np.meshgrid(us, vs, indexing="ij"), axis=-1).reshape(-1, 2)
+        places, lifted = surface.at(grid), surface.at(outline)
+        if not (np.isfinite(places).all() and np.isfinite(lifted).all()):
+            return None
+        far = np.minimum(_clearance(places, outer), _clearance(places, lifted))
+        apart = float(_clearance(lifted, outer).max()) + max(_longest_step(outer), _longest_step(lifted))
+        clear = (far > apart) & (_clearance(grid, outline) > _longest_step(outline))
+        if not clear.any():
+            return None
+        best = int(np.argmax(np.where(clear, far, -1.0)))
+        return places[best], bool(_inside(grid[best], outline))
 
     def scene(self, mesh: bool = True) -> Scene:
         file = self.file
@@ -2271,6 +2311,40 @@ class _Reader:
 
 def _gap(a: np.ndarray, b: np.ndarray) -> float:
     return float(np.linalg.norm(a - b))
+
+
+def _onto(surface: _Surface, uv: np.ndarray) -> np.ndarray:
+    """The whole turns that bring a boundary in a surface's parameters (points uv) onto its domain, in
+    each parameter that is an angle (none in the others): a file may count an angle from another start
+    than this reader does (a circular arc's from 0 to 2 pi, as the specification has it)."""
+    shift = np.zeros(2)
+    if surface.domain is None or not np.isfinite(uv).all() or not len(uv):
+        return shift
+    ends = np.array(surface.domain, np.float64).reshape(2, 2)
+    for k, turn in enumerate(surface.turns):
+        if turn:
+            shift[k] = turn * round((ends[k].sum() - uv[:, k].min() - uv[:, k].max()) / (2 * turn))
+    return shift
+
+
+def _clearance(points: np.ndarray, others: np.ndarray) -> np.ndarray:
+    """For each point, how far the nearest of others is (both about the others' middle, so that far
+    from the origin no digits are lost; in lots that keep the table of distances small)."""
+    middle = others.mean(0)
+    p, q = points - middle, others - middle
+    qq = np.einsum("ij,ij->i", q, q)
+    out = np.empty(len(p))
+    rows = max(1, _LOT // max(len(q), 1))
+    for k in range(0, len(p), rows):
+        a = p[k:k + rows]
+        d2 = np.einsum("ij,ij->i", a, a)[:, None] + qq[None, :] - 2.0 * (a @ q.T)
+        out[k:k + rows] = np.sqrt(np.maximum(d2.min(axis=1), 0.0))
+    return out
+
+
+def _longest_step(loop: np.ndarray) -> float:
+    """The longest step between neighbouring points of a closed loop."""
+    return float(np.linalg.norm(np.roll(loop, -1, axis=0) - loop, axis=1).max())
 
 
 def _straight(points: np.ndarray, weights: np.ndarray) -> bool:
