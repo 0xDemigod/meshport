@@ -28,8 +28,19 @@ def _keyed_3ds():
 def _samples(scene):
     return {"fbx": meshport.write(scene, "fbx"), "glb": meshport.write(scene, "glb"),
             "gltf": meshport.write(scene, "gltf"), "3ds": meshport.write(scene, "3ds"), "3ds-keyframer": _keyed_3ds(),
-            "ascii": write_ascii(fbx._Writer(scene).records()).encode(), "stl": meshport.write(scene, "stl"), "3mf": meshport.write(scene, "3mf"),
+            "ascii": write_ascii(fbx._Writer(scene).records()).encode(), "stl": meshport.write(scene, "stl"), "3mf": meshport.write(scene, "3mf"), "ply": meshport.write(scene, "ply"),
+            "off": meshport.write(scene, "off"), "ply-ascii": _ply_ascii(meshport.write(scene, "off")),
             "stl-text": _stl_text(meshport.write(scene, "stl"))}
+
+
+def _ply_ascii(off_text: bytes) -> bytes:
+    """The OFF file's mesh as an ascii PLY file."""
+    lines = off_text.decode().splitlines()
+    nv, nf, _ = map(int, lines[2].split())
+    head = (f"ply\nformat ascii 1.0\nelement vertex {nv}\nproperty double x\nproperty double y\nproperty double z\n"
+            "property uchar red\nproperty uchar green\nproperty uchar blue\nproperty uchar alpha\n"
+            f"element face {nf}\nproperty list uchar int vertex_indices\nend_header\n")
+    return (head + "\n".join(lines[3:]) + "\n").encode()
 
 
 def _stl_text(data: bytes) -> bytes:
@@ -39,10 +50,10 @@ def _stl_text(data: bytes) -> bytes:
     return f"solid fuzz\n{facets}endsolid fuzz\n".encode()
 
 
-@pytest.mark.parametrize("kind", ["fbx", "glb", "gltf", "ascii", "3ds", "3ds-keyframer", "stl", "stl-text", "3mf"])
+@pytest.mark.parametrize("kind", ["fbx", "glb", "gltf", "ascii", "3ds", "3ds-keyframer", "stl", "stl-text", "3mf", "ply", "ply-ascii", "off"])
 def test_corrupted_files_raise_meshport_error(scene, kind):
     data = _samples(scene)[kind]
-    fmt = {"ascii": "fbx", "3ds-keyframer": "3ds", "stl-text": "stl"}.get(kind, kind)
+    fmt = {"ascii": "fbx", "3ds-keyframer": "3ds", "stl-text": "stl", "ply-ascii": "ply"}.get(kind, kind)
     rng = random.Random(kind)
     for _ in range(300):
         b = bytearray(data)

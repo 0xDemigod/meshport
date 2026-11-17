@@ -32,7 +32,8 @@ FORMATS = {"fbx": "FBX", "glb": "glTF binary", "gltf": "glTF", "3ds": "Autodesk 
            "usd": "USD", "usda": "USD text", "usdc": "USD binary", "usdz": "USD package", "abc": "Alembic",
            "blend": "Blender (read only)", "obj": "Wavefront OBJ", "step": "STEP (read only)", "stp": "STEP (read only)",
            "brep": "OpenCASCADE BREP (read only)", "brp": "OpenCASCADE BREP (read only)", "igs": "IGES (read only)",
-           "iges": "IGES (read only)", "stl": "STL", "3mf": "3D Manufacturing Format"}
+           "iges": "IGES (read only)", "stl": "STL", "3mf": "3D Manufacturing Format", "ply": "PLY",
+           "off": "OFF"}
 _USD = ("usd", "usda", "usdc", "usdz")
 _CAD = ("step", "stp", "brep", "brp", "igs", "iges")  # exact shapes, made into triangles as closely as the detail asked for
 
@@ -78,6 +79,12 @@ def _module(fmt: str):
     if fmt == "3mf":
         from . import threemf
         return threemf
+    if fmt == "ply":
+        from . import ply
+        return ply
+    if fmt == "off":
+        from . import off
+        return off
     raise MeshportError(f"meshport doesn't handle .{fmt} files (it handles {', '.join(FORMATS)})")
 
 
@@ -89,6 +96,8 @@ def _sniff(data: bytes) -> str | None:
     from .stl import detect as stl
     if len(data) >= 84 and 84 + 50 * int.from_bytes(data[80:84], "little") == len(data):  # binary STL: by its size
         return "stl"
+    if data[:4] in (b"ply\n", b"ply\r"):
+        return "ply"
     if data[:2] == b"MM" and data[6:8] in (b"\x02\x00", b"==", b"\x00\xb0"):  # then version, editor or keyframer
         return "3ds"
     if data[:64].lstrip(b"\xef\xbb\xbf \t\r\n").startswith(b"ISO-10303-21"):
@@ -124,6 +133,9 @@ def _sniff(data: bytes) -> str | None:
         return "gltf"
     if stl(data):  # text STL
         return "stl"
+    from .off import detect as off
+    if off(data):
+        return "off"
     from .obj import detect as obj
     if obj(data):
         return "obj"
