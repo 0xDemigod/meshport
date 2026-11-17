@@ -1,7 +1,7 @@
 """meshport against trimesh on the plain mesh formats (STL, PLY, OFF, 3MF, COLLADA), taking turns.
 
     python benchmarks/compare_mesh_formats.py CORPUS OUT.json [--engines trimesh,meshport] [--rounds 3]
-                                             [--only SUBSTRING] [--facts-only]
+                                             [--only SUBSTRING] [--facts-only] [--memory-limit MB]
 
 CORPUS is what make_mesh_corpus.py made. For every file, each engine reads it and writes it back in
 the same format, in a Python of its own, the engines taking turns file by file (the order swapped
@@ -10,7 +10,8 @@ reads and writes the way Latheport 1.5 uses it (load_scene; STL merged into one 
 space, mirrored parts turned outward; OFF and COLLADA from the scene merged into one mesh). Then,
 once per engine and file, what each keeps: parts, names, colours, triangles, points, texture
 coordinates, and whether the positions it reads back from what it wrote are the ones it read, bit
-for bit. Results, with paths relative to CORPUS, go to OUT.json.
+for bit. A child past 2 GB of memory is stopped (by its own process id) and its row says so.
+Results, with paths relative to CORPUS, go to OUT.json.
 """
 
 from __future__ import annotations
@@ -29,6 +30,7 @@ import numpy as np
 
 SRC = Path(__file__).resolve().parents[1] / "src"
 FORMATS = (".stl", ".ply", ".off", ".3mf", ".dae")
+MEMORY_LIMIT = 2 << 30  # a child past this much memory is stopped, and its row says so
 
 
 # ---- the reading side, in a child process
@@ -180,18 +182,42 @@ def facts(engine: str, scene) -> dict:
 def run(engine: str, mode: str, src: Path, dst: Path, timeout: float) -> dict:
     if dst.exists():
         dst.unlink()
+    import psutil
     start = time.perf_counter()
-    try:
-        done = subprocess.run([sys.executable, "-I", str(Path(__file__).resolve()), "--child", engine, mode, str(src), str(dst)],
-                              capture_output=True, text=True, timeout=timeout, errors="replace", check=False)
-    except subprocess.TimeoutExpired:
-        return {"exit_code": None, "reason": f"still running after {timeout:.0f} s"}
-    out = {"exit_code": done.returncode, "process_s": time.perf_counter() - start}
-    for line in done.stdout.splitlines():
+    with tempfile.TemporaryFile("w+", errors="replace") as so, tempfile.TemporaryFile("w+", errors="replace") as se:
+        proc = subprocess.Popen([sys.executable, "-I", str(Path(__file__).resolve()), "--child", engine, mode, str(src),
+                                 str(dst)], stdout=so, stderr=se, text=True)
+        # the child and what it starts (a virtual environment's python.exe starts the real interpreter as a
+        # process of its own): their memory together, and they alone are stopped past the limits
+        watch, stopped = psutil.Process(proc.pid), None
+        while proc.poll() is None:
+            try:
+                tree = [watch, *watch.children(recursive=True)]
+                rss = sum(p.memory_info().rss for p in tree)
+            except psutil.Error:
+                tree, rss = [], 0
+            if rss > MEMORY_LIMIT:
+                stopped = f"stopped at {MEMORY_LIMIT / 2 ** 20:,.0f} MB of memory"
+            elif time.perf_counter() - start > timeout:
+                stopped = f"still running after {timeout:.0f} s"
+            if stopped:
+                for p in reversed(tree):
+                    try:
+                        p.kill()
+                    except psutil.Error:
+                        pass
+                proc.wait()
+                return {"exit_code": None, "reason": stopped}
+            time.sleep(0.02)
+        so.seek(0)
+        se.seek(0)
+        stdout, stderr = so.read(), se.read()
+    out = {"exit_code": proc.returncode, "process_s": time.perf_counter() - start}
+    for line in stdout.splitlines():
         if line.startswith("@@"):
             out.update(json.loads(line[2:]))
-    if done.returncode not in (0, 3) and "reason" not in out:
-        out["reason"] = "crashed: " + (done.stderr.strip().splitlines() or ["no message"])[-1][:300]
+    if proc.returncode not in (0, 3) and "reason" not in out:
+        out["reason"] = "crashed: " + (stderr.strip().splitlines() or ["no message"])[-1][:300]
     return out
 
 
@@ -206,7 +232,10 @@ def main() -> int:
     ap.add_argument("--only", default="")
     ap.add_argument("--facts-only", action="store_true")
     ap.add_argument("--timeout", type=float, default=600)
+    ap.add_argument("--memory-limit", type=float, default=2048, help="MB a child may take (2,048)")
     args = ap.parse_args()
+    global MEMORY_LIMIT
+    MEMORY_LIMIT = int(args.memory_limit * 2 ** 20)
     engines = args.engines.split(",")
     truth = json.loads((args.corpus / "truth.json").read_text(encoding="utf-8"))
     files = [args.corpus / name for name in truth if any(s in name for s in args.only.split(","))

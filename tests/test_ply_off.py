@@ -202,3 +202,13 @@ def test_load_save_command_line_and_trimesh(tmp_path, scene, capsys):
         g = next(iter(theirs.geometry.values()))
         assert len(g.faces) == len(world_triangles(scene))
         np.testing.assert_allclose(theirs.bounds, scene.bounds(), atol=1e-9)
+
+
+def test_ply_text_numbers_are_of_their_property_type():
+    text = ("ply\nformat ascii 1.0\nelement vertex 3\nproperty {t} x\nproperty {t} y\nproperty {t} z\n"
+            "element face 1\nproperty list uchar int vertex_indices\nend_header\n0.1 0 0\n1 0 0\n0 1 0\n3 0 1 2\n")
+    single = ply.read(text.format(t="float").encode()).roots[0].mesh.positions[0, 0]
+    assert single == float(np.float32(0.1))  # as a binary file holds it
+    assert ply.read(text.format(t="double").encode()).roots[0].mesh.positions[0, 0] == 0.1  # control: 64 bits
+    with pytest.raises(MeshportError, match="isn't one"):
+        ply.read(text.format(t="float").replace("3 0 1 2", "3 0 1 2.5").encode())

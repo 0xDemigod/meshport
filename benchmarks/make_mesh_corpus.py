@@ -1,9 +1,10 @@
 """Make the plain mesh formats' corpus: STL, PLY, OFF, 3MF and COLLADA files of known content.
 
-    python benchmarks/make_mesh_corpus.py OUT [--big]
+    python benchmarks/make_mesh_corpus.py OUT [--big | --big-only]
 
 Generated shapes (numbers only, no other program's geometry) of about 1k, 100k and 1M triangles,
-and with --big a sphere of 5M: a sphere, a torus knot and a part of many separate boxes, each
+and with --big a sphere of 5M (--big-only adds just that to a corpus made before, written by
+trimesh as STL and PLY and by meshport as STL and 3MF: trimesh's 3MF writer would pass 2 GB): a sphere, a torus knot and a part of many separate boxes, each
 written by trimesh in every format it writes (STL binary and ASCII, PLY binary and ASCII, OFF,
 3MF, COLLADA) and as STL by meshport; scenes with named, coloured and mirrored parts, vertex
 colours, texture coordinates and a point cloud; and hand-written edge cases of each format
@@ -113,6 +114,16 @@ def meshport_stl(out: Path, stem: str, points, tris, truth: dict) -> None:
     y_up = np.stack([points[:, 0], points[:, 2], -points[:, 1]], 1) / 1000.0  # what the STL writer turns back
     mesh = Mesh(stem, y_up, np.full(len(tris), 3), tris.ravel().astype(np.int64))
     name = f"{stem}.mp.stl"
+    meshport.save(Scene([Node(stem, mesh=mesh)]), out / name)
+    truth[name] = {"triangles": len(tris), "points": len(points), "parts": 1}
+
+
+def meshport_3mf(out: Path, stem: str, points, tris, truth: dict) -> None:
+    import meshport
+    from meshport import Mesh, Node, Scene
+    y_up = np.stack([points[:, 0], points[:, 2], -points[:, 1]], 1) / 1000.0
+    mesh = Mesh(stem, y_up, np.full(len(tris), 3), tris.ravel().astype(np.int64))
+    name = f"{stem}.mp.3mf"
     meshport.save(Scene([Node(stem, mesh=mesh)]), out / name)
     truth[name] = {"triangles": len(tris), "points": len(points), "parts": 1}
 
@@ -363,10 +374,19 @@ def collada_cases() -> dict:
 
 def main() -> int:
     out = Path(sys.argv[1])
-    big = "--big" in sys.argv
+    big = "--big" in sys.argv or "--big-only" in sys.argv
     out.mkdir(parents=True, exist_ok=True)
     truth: dict = {}
     every = ["stl", "stl-ascii", "ply", "ply-ascii", "off", "3mf", "dae"]
+    if "--big-only" in sys.argv:  # add the 5M sphere to a corpus made before (the rest left as it is)
+        truth = json.loads((out / "truth.json").read_text(encoding="utf-8"))
+        points, tris = sphere(SIZES["5m"])
+        trimesh_files(out, "sphere-5m", points, tris, ["stl", "ply"], truth)  # trimesh's 3MF writer would pass 2 GB
+        meshport_stl(out, "sphere-5m", points, tris, truth)
+        meshport_3mf(out, "sphere-5m", points, tris, truth)
+        (out / "truth.json").write_text(json.dumps(truth, indent=1), encoding="utf-8")
+        print(len(truth), "files")
+        return 0
     for size in ("1k", "100k", "1m") + (("5m",) if big else ()):
         for shape, make in SHAPES.items():
             if size == "5m" and shape != "sphere":

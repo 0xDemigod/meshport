@@ -220,6 +220,18 @@ def number_lines(text: bytes) -> tuple[np.ndarray, np.ndarray]:
     return np.concatenate(numbers), np.concatenate(per_line)
 
 
+def _typed(values: np.ndarray, kind: str) -> np.ndarray:
+    """Numbers of a text file as the type their property names: a float property's are 32-bit
+    floats, as they are in a binary file (so both read the same), a whole number's whole numbers."""
+    dt = np.dtype(kind)
+    if dt.kind == "f":
+        return values.astype(dt)
+    info = np.iinfo(dt)
+    if len(values) and ((values != np.round(values)).any() or values.min() < info.min or values.max() > info.max):
+        raise MeshportError(f"This PLY file is damaged (a {dt.name} property has a number that isn't one)")
+    return values.astype(dt)
+
+
 def _ascii(data: bytes, at: int, elements: list[_Element]) -> dict:
     numbers, per_line = number_lines(data[at:])
     if not np.isfinite(numbers).all():
@@ -239,7 +251,7 @@ def _ascii(data: bytes, at: int, elements: list[_Element]) -> dict:
             if pos.size and pos.max() >= len(numbers):
                 raise MeshportError(f"This PLY file is damaged (a line of its {el.name} element is too short)")
             if p.count is None:
-                columns[p.name] = numbers[pos]
+                columns[p.name] = _typed(numbers[pos], p.kind)
                 pos = pos + 1
             else:
                 sizes = numbers[pos]
@@ -249,7 +261,7 @@ def _ascii(data: bytes, at: int, elements: list[_Element]) -> dict:
                 if ((pos + 1 + sizes) > end).any():
                     raise MeshportError(f"This PLY file is damaged (a list runs past its line in its {el.name} element)")
                 take = np.repeat(pos + 1 - np.concatenate(([0], np.cumsum(sizes)[:-1])), sizes) + np.arange(int(sizes.sum()))
-                columns[p.name] = (sizes, numbers[take])
+                columns[p.name] = (sizes, _typed(numbers[take], p.kind))
                 pos = pos + 1 + sizes
         if (pos != end).any():
             raise MeshportError(f"This PLY file is damaged (a line of its {el.name} element has more or fewer numbers "
