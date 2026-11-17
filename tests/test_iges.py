@@ -1162,6 +1162,15 @@ def test_a_spline_surface_straight_one_way_is_cut_along_its_straight_lines(detai
     net[3, 1, 0] -= 0.5
     weights[3, 1] *= 1.5   # (the weights along one line out of proportion with the others': not straight)
     assert not iges._straight(net, weights)
+    # its straight lines are parallel, a cone's run through one point: both are cut along them; lines
+    # that twist past each other (a saddle, the top turned about the axis) are not, the surface between
+    # two of them not being flat
+    assert iges._unbent(net) and iges._unbent(turned([(5.0, 0.0), (3.0, 7.0), (2.0, 10.0)])[0])
+    turn = np.radians(20.0)
+    net[:, -1, :2] = net[:, -1, :2] @ np.array([[np.cos(turn), np.sin(turn)], [-np.sin(turn), np.cos(turn)]])
+    net[:, 1] = net[:, 0] + 0.35 * (net[:, -1] - net[:, 0])
+    weights[3, 1] /= 1.5
+    assert iges._straight(net, weights) and not iges._unbent(net)
 
 
 # ---- solids with topology, bounded surfaces, subfigures, names

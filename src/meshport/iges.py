@@ -941,7 +941,7 @@ class _Reader:
         if not (weights > 0).all():
             raise ValueError("a B-spline surface with a weight that is not above zero")
         geom = BSplineSurface(pu, pv, points.copy(), ku, kv, None if (weights == weights[0, 0]).all() else weights.copy())
-        if _straight(points, weights) and not _straight(points.transpose(1, 0, 2), weights.T):
+        if _straight(points, weights) and not _straight(points.transpose(1, 0, 2), weights.T) and _unbent(points):
             # Straight along its second parameter (a cylinder, a cone, a surface swept along a line, written
             # as a B-spline surface): the mesher lays such a face out as it does those, triangles from side
             # to side along the straight lines, which lie in the surface, instead of as many across them.
@@ -2297,6 +2297,22 @@ def _straight(points: np.ndarray, weights: np.ndarray) -> bool:
         return False
     ratio = weights / weights[:, :1]
     return float(np.abs(ratio - ratio[:1]).max()) <= 1e-9 * float(ratio.max())
+
+
+def _unbent(points: np.ndarray) -> bool:
+    """Whether the straight lines of a surface straight along its second parameter (through the first
+    and last control point of each line of them) are all parallel, as a cylinder's or an extrusion's
+    are, or all run through one point, as a cone's do. Between two such lines the surface is then flat
+    to the first order, which the mesher takes it to be when it cuts along them; between two lines that
+    twist past each other (a saddle) it is not."""
+    start, run = points[:, 0], points[:, -1] - points[:, 0]
+    size = float(np.ptp(points.reshape(-1, 3), axis=0).max())
+    way = run / np.linalg.norm(run, axis=1)[:, None]
+    if float(np.linalg.norm(np.cross(way, way[0]), axis=1).max()) <= 1e-7:
+        return True
+    across = np.eye(3)[None] - way[:, :, None] * way[:, None, :]  # (each line's projection across itself)
+    meet = np.linalg.lstsq(across.sum(0), np.einsum("nij,nj->i", across, start), rcond=None)[0]  # the point nearest all the lines
+    return float(np.linalg.norm(np.einsum("nij,nj->ni", across, meet - start), axis=1).max()) <= 1e-7 * size
 
 
 def _logical(field) -> bool:
