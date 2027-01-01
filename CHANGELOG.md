@@ -4,6 +4,10 @@ Newest first. Each entry is dated by when it landed.
 
 ## Unreleased
 
+### Added
+
+- The command line's summary of a file shows each animation's length, the lights and the skinned nodes. Contributed by [@Ankitkumar1141](https://github.com/Ankitkumar1141) in [#30](https://github.com/crisptech/meshport/pull/30).
+
 ### Fixed
 
 - OBJ files with a comment at the end of a vertex, texture coordinate, normal or face line are read whole. Contributed by [@0xDemigod](https://github.com/0xDemigod) in [#29](https://github.com/crisptech/meshport/pull/29).
