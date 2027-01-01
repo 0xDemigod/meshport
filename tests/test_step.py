@@ -412,8 +412,8 @@ def test_neighbours_are_worked_out_once(monkeypatch):
     from meshport import stepmesh
 
     calls = []
-    pairs = stepmesh.Mesher._pairs
-    monkeypatch.setattr(stepmesh.Mesher, "_pairs", lambda self, sub: calls.append(len(sub)) or pairs(self, sub))
+    pairs = stepmesh._edge_pairs
+    monkeypatch.setattr(stepmesh, "_edge_pairs", lambda tri, n: calls.append(len(tri)) or pairs(tri, n))
     tri = triangles(step.read(solid(torus, 10, 3)))
     assert len(calls) == 1 and open_edges(tri) == 0
     assert volume(tri) == pytest.approx(2 * math.pi ** 2 * 10 * 9 * 1e-9, rel=1e-3)

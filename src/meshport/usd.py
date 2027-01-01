@@ -44,6 +44,7 @@ joints whose animation carries the weights.
 
 from __future__ import annotations
 
+import dataclasses
 import io
 import os
 import re
@@ -624,6 +625,7 @@ class _Builder:
     def __init__(self, stage: _Stage):
         self.stage = stage
         self.materials: dict[str, Material] = {}
+        self.two_sided: dict[int, tuple[Material, Material]] = {}  # see _sided
         self.images: dict[tuple, Image | None] = {}
         self.uv_names: dict[str, str] = {}  # material path -> the UV set its textures read
         self.animated: list[tuple[Node, str, np.ndarray | None]] = []  # (node, prim, parent world if reset)
@@ -693,7 +695,7 @@ class _Builder:
         if reset:  # ignores the parents' transforms
             local = safe_inverse(parent_world) @ local
         self.nodes.spend()
-        node = Node(element_name(path), local)
+        node = Node(self._name(path), local)
         if self._animated_ops(path):
             self.animated.append((node, path, parent_world if reset else None))
         world = parent_world @ local
@@ -1089,7 +1091,7 @@ class _Builder:
             if mesh is None:
                 return None
             mat = self._bound_material(path) or self._display_material(path)
-            return mesh, [mat] if mat else []
+            return mesh, self._sided(path, [mat] if mat else [])
         points = st.attribute(path, "points")
         counts = st.attribute(path, "faceVertexCounts")
         indices = st.attribute(path, "faceVertexIndices")
@@ -1108,6 +1110,7 @@ class _Builder:
         face_of_corner = np.repeat(np.arange(n_faces), counts)
 
         slots, materials = self._face_materials(path, n_faces)
+        materials = self._sided(path, materials)
         normals = None
         for name in ("primvars:normals", "normals"):
             got = self._primvar(path, name, counts, indices, "vertex")
@@ -1142,7 +1145,7 @@ class _Builder:
             normals = normals[flip] if normals is not None else None
             uvs = [u[flip] for u in uvs]
             colors = colors[flip] if colors is not None else None
-        mesh = Mesh(element_name(path), points, sizes, corners,
+        mesh = Mesh(self._name(path), points, sizes, corners,
                     normals.astype(np.float64) if normals is not None else None, uvs,
                     colors, slots)
         try:
@@ -1211,6 +1214,12 @@ class _Builder:
 
     # -- materials
 
+    def _name(self, path: str) -> str:
+        """What a prim is called: its ``displayName`` when it has one, since a prim path holds only
+        ASCII letters, digits and underscores, and otherwise the last part of its path."""
+        shown = self.stage.prim_field(path, "displayName")
+        return shown if isinstance(shown, str) and shown else element_name(path)
+
     def _binding(self, path: str) -> str | None:
         """The material bound to a prim, directly or through an ancestor."""
         st = self.stage
@@ -1243,6 +1252,24 @@ class _Builder:
                                            alpha_mode="BLEND" if a < 1 else "OPAQUE")
         return self.materials[key]
 
+    def _sided(self, path: str, materials: list[Material]) -> list[Material]:
+        """The materials of a prim, two-sided when the prim says ``doubleSided``. USD keeps the flag
+        on the geometry and meshport on the material, so a material shared with a one-sided prim is
+        copied (once) instead of changed."""
+        if not self.stage.attribute(path, "doubleSided"):
+            return materials
+        out = []
+        for mat in materials:
+            if not mat.double_sided:
+                # Keyed by identity, so the entry holds the original too: an id is only unique
+                # while its object is alive, and a freed material's id can be given to another.
+                entry = self.two_sided.get(id(mat))
+                if entry is None or entry[0] is not mat:
+                    entry = self.two_sided[id(mat)] = (mat, dataclasses.replace(mat, double_sided=True))
+                mat = entry[1]
+            out.append(mat)
+        return out
+
     def _face_materials(self, path: str, n_faces: int):
         st = self.stage
         base = self._bound_material(path) or self._display_material(path)
@@ -1274,7 +1301,7 @@ class _Builder:
     def _material(self, path: str) -> Material:
         if path in self.materials:
             return self.materials[path]
-        mat = Material(element_name(path))
+        mat = Material(self._name(path))
         self.materials[path] = mat
         st = self.stage
         surface = None
@@ -1298,8 +1325,8 @@ class _Builder:
             mat.base_color = (1.0, 1.0, 1.0, 1.0)
         if tex is not None:
             mat.base_color_texture = self._image(*tex)
-        opacity, op_tex = self._input(shader, "opacity")
-        threshold, _ = self._input(shader, "opacityThreshold")
+        opacity, op_tex = self._input(shader, "opacity", scalar=True)
+        threshold, _ = self._input(shader, "opacityThreshold", scalar=True)
         if opacity is not None:
             mat.base_color = (*mat.base_color[:3], float(np.asarray(opacity).ravel()[0]))
         if threshold is not None and float(np.asarray(threshold).ravel()[0]) > 0:
@@ -1307,7 +1334,7 @@ class _Builder:
         elif mat.base_color[3] < 1 or op_tex is not None:
             mat.alpha_mode = "BLEND"
         for key, attr in (("metallic", "metallic"), ("roughness", "roughness")):
-            v, _ = self._input(shader, key)
+            v, _ = self._input(shader, key, scalar=True)
             if v is not None:
                 setattr(mat, attr, float(np.asarray(v).ravel()[0]))
         emissive, em_tex = self._input(shader, "emissiveColor")
@@ -1335,8 +1362,10 @@ class _Builder:
             return prim, prop
         return None
 
-    def _input(self, shader: str, name: str):
-        """(value, texture) for a shader input: a value, or a texture it's connected to."""
+    def _input(self, shader: str, name: str, scalar: bool = False):
+        """(value, texture) for a shader input: a value, or a texture it's connected to.
+        ``scalar``: the input is one number (opacity, metallic, roughness), so a texture's scale
+        is cut down to the factor of the channel the input is fed by."""
         st = self.stage
         attr = f"inputs:{name}"
         prim, prop = shader, attr
@@ -1352,6 +1381,13 @@ class _Builder:
                         self._remember_uv(shader, prim)
                         # the texture's scale is the factor its colors are multiplied by
                         scale = st.attribute(prim, "inputs:scale")
+                        if scalar and scale is not None:
+                            # one number from one channel (opacity from outputs:a) takes that
+                            # channel's factor. A scale with no number for the channel (a float3
+                            # scale and outputs:a) leaves it as it is: a factor of 1
+                            factors = np.asarray(scale, np.float64).ravel()
+                            channel = max("rgba".find(prop.removeprefix("outputs:")), 0) if len(prop) == 9 else 0
+                            scale = float(factors[channel]) if channel < len(factors) else 1.0
                         return scale, (str(file_value), site.source if site else None)
                 return None, None
         return None, None
@@ -1609,6 +1645,7 @@ class _LayerWriter:
                     "primChildren": usdcrate.TOKEN_VECTOR, "properties": usdcrate.TOKEN_VECTOR,
                     "defaultPrim": usdcrate.TOKEN, "upAxis": usdcrate.TOKEN, "metersPerUnit": usdcrate.DOUBLE,
                     "interpolation": usdcrate.TOKEN, "kind": usdcrate.TOKEN, "documentation": usdcrate.STRING,
+                    "displayName": usdcrate.STRING,
                     "elementSize": usdcrate.INT, "timeCodesPerSecond": usdcrate.DOUBLE,
                     "framesPerSecond": usdcrate.DOUBLE, "startTimeCode": usdcrate.DOUBLE,
                     "endTimeCode": usdcrate.DOUBLE}[name]
@@ -1665,9 +1702,16 @@ class _LayerWriter:
         if name not in props:
             self.set(spec, "properties", props + [name])
 
-    def prim(self, parent: str, name: str, type_name: str) -> str:
+    def prim(self, parent: str, name: str, type_name: str, shown: str | None = None) -> str:
+        """A new prim. *shown* is the name the scene gave it: when the prim name had to differ
+        (another alphabet, a space, a name used twice), it is kept as the prim's ``displayName``."""
         path = child_path(parent, name)
-        self.spec(path, SPEC_PRIM, specifier="def", typeName=type_name)
+        spec = self.spec(path, SPEC_PRIM, specifier="def", typeName=type_name)
+        # A NUL ends a string in the crate's string table, and every string after it would then
+        # be read one place off, so it is left out of the name; the rest of the name is kept.
+        shown = (shown or "").replace("\x00", "")
+        if shown and shown != name:
+            self.set(spec, "displayName", shown)
         parent_spec = self.layer.specs[parent]
         if "primChildren" in parent_spec.fields:
             parent_spec.fields["primChildren"].append(name)  # (typed holds the same list)
@@ -1706,16 +1750,17 @@ class _LayerWriter:
             name = _prim_name(node.name, taken, "node")
             has_mesh = node.mesh is not None and len(node.mesh.corners) > 0
             if has_mesh and not node.children:
-                path = self.prim(parent, name, "Mesh")
+                path = self.prim(parent, name, "Mesh", node.name)
                 self._xform(path, node)
                 self._mesh(path, node.mesh, node.materials)
                 self.mesh_prims[id(node)] = path
                 continue
-            path = self.prim(parent, name, "Xform")
+            path = self.prim(parent, name, "Xform", node.name)
             self._xform(path, node)
             kids: set[str] = set()
             if has_mesh:  # a mesh can't have mesh children in USD: it goes in a child of its own
-                mesh_path = self.prim(path, _prim_name(node.mesh.name or "mesh", kids, "mesh"), "Mesh")
+                mesh_path = self.prim(path, _prim_name(node.mesh.name or "mesh", kids, "mesh"), "Mesh",
+                                      node.mesh.name)
                 self._mesh(mesh_path, node.mesh, node.materials)
                 self.mesh_prims[id(node)] = mesh_path
             todo.extend((path, child, kids) for child in reversed(node.children))
@@ -1942,7 +1987,7 @@ class _LayerWriter:
             return self.materials[id(mat)]
         if self.looks is None:
             self.looks = self.prim("/Root", "Materials", "Scope")
-        path = self.prim(self.looks, _prim_name(mat.name, self.mat_names, "material"), "Material")
+        path = self.prim(self.looks, _prim_name(mat.name, self.mat_names, "material"), "Material", mat.name)
         self.materials[id(mat)] = path
         shader = self.prim(path, "PreviewSurface", "Shader")
         self.attr(shader, "info:id", "token", "UsdPreviewSurface", uniform=True)

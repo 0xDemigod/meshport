@@ -14,8 +14,9 @@ are left out: the winding says which way each triangle faces. Colours kept in th
 bytes are read as the two known conventions write them (below); other attribute bytes are left
 alone.
 
-Writing: the triangles of every mesh where the scene places them, as binary STL. Triangles keep
-their winding: the normal of each is worked out from its corners.
+Writing: the triangles of every mesh where the scene places them, as binary STL, skins and blend
+shapes applied as they stand. Triangles keep their winding: the normal of each is worked out from
+its corners.
 """
 
 from __future__ import annotations
@@ -265,7 +266,8 @@ def _weld(corners: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
 
 def _parts(scene: Scene) -> tuple[list, int]:
     """(each mesh as (its points where the scene places them, in millimetres with Z up; its triangles),
-    how many triangles in all)."""
+    how many triangles in all). Skins and blend shapes are applied where they stand: STL holds neither."""
+    scene = scene.deformed()
     parts = []
     for node, world in scene.walk():
         mesh = node.mesh

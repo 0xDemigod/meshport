@@ -24,6 +24,9 @@ An edge that no partner was found for may run along two or more edges of the fac
 which has it in pieces: it is cut at the corners of the other free edges that lie on it, within
 the same tolerance, and the pieces look for partners again.
 
+A hole whose edge the file gives rightly for one of its two faces and wrongly for the other (the same
+curve, turned within the plane) takes the right one, the one that lies on both surfaces, for both.
+
 A boundary may be given as curves in space, as curves in its surface's parameters, or both. With
 both, the one the file prefers is used (the curves in space when it has no preference) unless
 that one is at fault and the other is not; report() counts the boundaries whose two forms are
@@ -95,12 +98,14 @@ from .stepgeom import (
     refine_params,
     unit,
 )
-from .stepmesh import Mesher, _Flat, _Stereo
+from .stepmesh import _ONWARD, CHUNK, Mesher, _edge_pairs, _Flat, _Stereo
 
 MAX_DEPTH = 32            # curves made of curves, matrices that have matrices
 MAX_FACES = 2_000_000     # faces one file may place
 MAX_SWEPT = 128           # pieces of a curve that is swept or turned into a surface
 MAX_CUT_WORK = 20_000_000  # corners looked at when free edges are cut where others end on them
+MAX_MISDRAWN = 400  # free edges closed on themselves, up to which a wrongly drawn hole is looked for
+MISDRAWN = 0.01  # how far such a hole may differ from the right one: in length, area and place, as a share
 MAX_PATCHES = 250_000     # patches of one parametric spline surface
 AGREE = 1e-3              # of a boundary's size: its two forms may be this far apart and still be the same boundary
 NOWHERE_NEAR = 0.05       # of a boundary's size: a curve in space this far off its surface is not that surface's boundary
@@ -1571,10 +1576,54 @@ class _Reader:
             if pieces:
                 gone = set(pieces)
                 match([k for k in free if k not in gone] + [j for made in pieces.values() for j in made])
+        stands = {e.same for e in edges if e.same is not None}
+        for k, j, against in self._misdrawn(faces, edges, [k for k in live if edges[k].same is None and k not in stands], tol):
+            pair(k, j, against)
         together: dict = {}
         for x in range(len(faces)):
             together.setdefault(find(x), []).append(x)
         return list(together.values()), tol
+
+    @staticmethod
+    def _misdrawn(faces: list, edges: list, free: list, tol: float) -> list:
+        """Holes whose edge the file gives rightly for one face and wrongly for the other: [(the right
+        edge, the wrong one, whether they run against each other)]. (gmsh writes the ellipse a
+        cylinder or a cone leaves in a plane so: turned within the plane, for the plane alone.) The
+        right one lies on both surfaces, the wrong one on its own only, is all of its boundary, and is
+        the same curve elsewhere: about the same middle, as long and around as much."""
+        rings = [k for k in free if edges[k].va == edges[k].vb and edges[k].curve.kind != "line"]
+        if not 2 <= len(rings) <= MAX_MISDRAWN:
+            return []
+        alone = {loop[0][0] for face in faces if not face.by_parameters() for loop in face.loops if len(loop) == 1}
+        shape = {}
+        for k in rings:
+            c = edges[k].curve
+            p = c.f(np.linspace(c.lo, c.hi, 129))
+            steps = np.linalg.norm(np.diff(p, axis=0), axis=1)
+            middle = ((p[1:] + p[:-1]) / 2 * steps[:, None]).sum(0) / max(float(steps.sum()), 1e-300)
+            shape[k] = p, middle, float(steps.sum()), np.cross(p[:-1] - middle, p[1:] - middle).sum(0) / 2
+
+        def off(k, face) -> float:
+            geom = faces[face].surface.geom
+            p = shape[k][0]
+            return float(np.linalg.norm(geom.evaluate(geom.invert(p)) - p, axis=1).max())
+
+        found = []
+        for j in rings:
+            if j not in alone:
+                continue
+            _, mid, length, area = shape[j]
+            around = float(np.linalg.norm(area))
+            for k in rings:
+                _, mid_k, length_k, area_k = shape[k]
+                if edges[k].face == edges[j].face or float(np.linalg.norm(mid - mid_k)) > MISDRAWN * length \
+                        or abs(length - length_k) > MISDRAWN * length or abs(float(area @ area_k)) < (1 - MISDRAWN) * around * around \
+                        or abs(float(np.linalg.norm(area_k)) - around) > MISDRAWN * around:
+                    continue
+                if off(k, edges[j].face) <= 2 * tol < off(j, edges[k].face):
+                    found.append((k, j, float(area @ area_k) < 0))
+        many = [n for k, j, _ in found for n in (k, j)]
+        return [pair for pair in found if many.count(pair[0]) == many.count(pair[1]) == 1]
 
     def _cut(self, faces: list, edges: list, free: list, tol: float) -> dict:
         """Cuts each of the free edges at the corners of the other free edges that lie on it, between
@@ -2003,7 +2052,7 @@ class _Reader:
                 if rows.any() and _closed(tri[rows]):
                     turned = _facing(positions, tri[rows], owners[rows])
                     tri[rows] = turned[:, ::-1] if void else turned
-        made = Mesh(name, positions, np.full(len(tri), 3, np.int64), tri.ravel().astype(np.int64))
+        made = Mesh(name, positions, np.full(len(tri), 3, np.int64), tri.astype(np.int64).ravel())
         node = Node(name, np.eye(4), made)
         self._paint(node, faces, owners)
         return node
@@ -2452,10 +2501,7 @@ def _without_flaps(positions: np.ndarray, tri: np.ndarray, owners: np.ndarray) -
 
 def _closed(tri: np.ndarray) -> bool:
     """Whether every edge of these triangles is an edge of exactly two of them."""
-    n = int(tri.max()) + 1
-    a, b = tri.ravel(), tri[:, [1, 2, 0]].ravel()
-    _, count = np.unique(np.minimum(a, b).astype(np.int64) * n + np.maximum(a, b), return_counts=True)
-    return bool((count == 2).all())
+    return 2 * sum(len(h1) for h1, _ in _edge_pairs(tri, int(tri.max()) + 1)) == tri.size
 
 
 def _between(curve: _Curve, a: np.ndarray, b: np.ndarray, whole: bool) -> _Curve:
@@ -2687,34 +2733,20 @@ def _facing(positions: np.ndarray, tri: np.ndarray, owners: np.ndarray) -> np.nd
     doesn't say which of its sides is the outside.)"""
     if not len(tri):
         return tri
-    # (what is no longer needed is let go of as soon as it can be: on a big mesh these lists of every side
-    # of every triangle, eight bytes a side, are most of the memory a file takes)
-    n = int(tri.max()) + 1
-    a, b = tri.ravel(), tri[:, [1, 2, 0]].ravel()  # each side of each triangle (triangle * 3 + side): from a to b
-    key = np.minimum(a, b).astype(np.int64)
-    key *= n
-    key += np.maximum(a, b)
-    del b
-    order = np.argsort(key, kind="stable")
-    key = key[order]
-    alone = np.concatenate([[True], key[1:] != key[:-1]])
-    del key
-    start = np.flatnonzero(alone)
-    del alone
-    count = np.diff(np.concatenate([start, [len(order)]]))
-    closed = bool((count == 2).all())
-    two = start[count == 2]
-    del start, count
-    h1, h2 = order[two], order[two + 1]
-    del order, two
-    f1, f2 = owners[h1 // 3], owners[h2 // 3]
-    onward = np.array([1, 2, 0])  # (the corner a side runs to: the next of its triangle's three)
-    to1, to2 = a[h1 - h1 % 3 + onward[h1 % 3]], a[h2 - h2 % 3 + onward[h2 % 3]]
-    against = (a[h1] < to1) == (a[h2] < to2)  # both run along the edge the same way: one of the two faces is turned
-    del a, h1, h2, to1, to2
-    differ = f1 != f2
-    links = np.unique(np.stack([f1[differ], f2[differ], against[differ]], axis=1), axis=0)
-    del f1, f2, against, differ
+    a = tri.ravel()  # the corner each side (triangle * 3 + side) runs from
+    found, pairs = [np.zeros((0, 3), np.int64)], 0
+    for h1, h2 in _edge_pairs(tri, int(tri.max()) + 1):  # (a lot at a time: only the links between faces are kept)
+        pairs += len(h1)
+        f1, f2 = owners[h1 // 3], owners[h2 // 3]
+        differ = f1 != f2
+        if differ.any():
+            h1, h2 = h1[differ], h2[differ]
+            to1, to2 = a[h1 - h1 % 3 + _ONWARD[h1 % 3]], a[h2 - h2 % 3 + _ONWARD[h2 % 3]]
+            against = (a[h1] < to1) == (a[h2] < to2)  # both run along the edge the same way: one of the two faces is turned
+            found.append(np.unique(np.stack([f1[differ], f2[differ], against], axis=1), axis=0))
+    closed = 2 * pairs == len(a)
+    links = np.unique(np.concatenate(found), axis=0)
+    del a, found
     next_to: dict = {}
     for p, q, turn in links.tolist():
         next_to.setdefault(p, []).append((q, turn))
@@ -2735,15 +2767,17 @@ def _facing(positions: np.ndarray, tri: np.ndarray, owners: np.ndarray) -> np.nd
     for face, state in turned.items():
         flip[face] = state
     tri = tri.copy()
-    rows = flip[owners]
-    tri[rows] = tri[rows][:, ::-1]
-    del rows
+    for k in range(0, len(tri), CHUNK):
+        part = tri[k:k + CHUNK]  # (the rows themselves, not a copy)
+        rows = flip[owners[k:k + CHUNK]]
+        part[rows] = part[rows][:, ::-1]
     if closed:  # out of the solid: the volume each triangle's corners span with the middle, added up, a lot at a time
         middle = positions.mean(0)
         share = np.empty(len(tri))
-        for k in range(0, len(tri), _LOT):
-            p = positions[tri[k:k + _LOT]] - middle
-            share[k:k + _LOT] = np.einsum("ij,ij->i", p[:, 0], np.cross(p[:, 1], p[:, 2]))
+        for k in range(0, len(tri), CHUNK):
+            p = positions[tri[k:k + CHUNK]]
+            p -= middle
+            share[k:k + CHUNK] = np.einsum("ij,ij->i", p[:, 0], np.cross(p[:, 1], p[:, 2]))
         if float(share.sum()) < 0:
             tri = tri[:, ::-1]
     return tri

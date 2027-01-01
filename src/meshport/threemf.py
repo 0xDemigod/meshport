@@ -573,20 +573,20 @@ _PROPERTY_ROW = '<triangle v1="%d" v2="%d" v3="%d" pid="{pid}" p1="%d" p2="%d" p
 
 def write(scene: Scene) -> bytes:
     out = io.BytesIO()
-    _write(scene, out)
+    _write(_Plan(scene.deformed()), out)
     return out.getvalue()
 
 
 def write_file(scene: Scene, path: str | os.PathLike) -> list[Path]:
     """Write path (.3mf), the model streamed into the package rather than held in memory."""
     path = Path(path)
+    plan = _Plan(scene.deformed())  # first: a scene 3MF can't hold raises here, before the file is touched
     with open(path, "wb") as f:
-        _write(scene, f)
+        _write(plan, f)
     return [path]
 
 
-def _write(scene: Scene, stream) -> None:
-    plan = _Plan(scene.deformed())
+def _write(plan: _Plan, stream) -> None:
     with zipfile.ZipFile(stream, "w", zipfile.ZIP_DEFLATED, compresslevel=1) as z:
         z.writestr("[Content_Types].xml", _CONTENT_TYPES)
         z.writestr("_rels/.rels", _RELS)

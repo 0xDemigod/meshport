@@ -31,6 +31,8 @@ NEARBY = 0.1           # of an edge's length: a point this close to its middle i
 BEND = 0.05            # the sine of the least turn that makes a point of an outline a corner
 MAX_OUTLINE = 40_000   # points around one face
 CHUNK = 1 << 14        # edges measured in one go: more at once only takes more memory
+FEW_FACES = 64         # up to this many, the edges' middles are placed on their surfaces half a CHUNK at a time:
+                       # less room on a dense surface, and no time lost (each lot calls every face it holds)
 
 
 class _Loop:
@@ -211,6 +213,48 @@ def _area2(p, a, b, c):
 
 def _norm(v):
     return np.linalg.norm(v, axis=1)
+
+
+def _edge_pairs(tri: np.ndarray, n: int):
+    """The edges of exactly two of these triangles (of n points), a lot at a time: the two sides
+    (triangle * 3 + side) of each, the lower number first, in the order of the edges' ends. Each
+    side is one 64-bit number, its edge above its own number, sorted where it lies: on a big mesh
+    a list of the order, and the edges sorted by it, would take three times the room."""
+    sides = tri.size
+    bits = sides.bit_length()
+    packed = n * n < 1 << (63 - bits)  # (else, past a few hundred million: the edges alone, and their order)
+    key = np.empty(sides, np.int64)
+    for lo in range(0, len(tri), CHUNK):
+        a = tri[lo:lo + CHUNK]
+        b = a[:, [1, 2, 0]]
+        edge = np.minimum(a, b).astype(np.int64)
+        edge *= n
+        edge += np.maximum(a, b)
+        if packed:
+            edge <<= bits
+            edge |= np.arange(3 * lo, 3 * lo + edge.size).reshape(-1, 3)
+        key[3 * lo:3 * lo + edge.size] = edge.ravel()
+    order = None
+    if packed:
+        key.sort()
+    else:
+        order = np.argsort(key, kind="stable")
+        key = key[order]
+    same = np.zeros(sides + 1, bool)  # same[i]: the sides at i - 1 and i are of one edge
+    for lo in range(1, sides, CHUNK):
+        hi = min(sides, lo + CHUNK)
+        differ = key[lo:hi] ^ key[lo - 1:hi - 1]
+        same[lo:hi] = differ >> bits == 0 if packed else differ == 0
+    for lo in range(0, sides - 1, CHUNK):
+        hi = min(sides - 1, lo + CHUNK)
+        i = lo + np.flatnonzero(same[lo + 1:hi + 1] & ~same[lo:hi] & ~same[lo + 2:hi + 2])
+        if packed:
+            yield key[i] & ((1 << bits) - 1), key[i + 1] & ((1 << bits) - 1)
+        else:
+            yield order[i], order[i + 1]
+
+
+_ONWARD = np.array([1, 2, 0])  # the corner a side runs to: the next of its triangle's three
 
 
 def _apart(score, t1, t2, count: int) -> np.ndarray:
@@ -895,47 +939,40 @@ class Mesher:
         # Each side of each triangle (triangle * 3 + side) knows the side across it, of the triangle next
         # door in its face (-1 along the outline), and whether its edge was found close enough to the
         # surface: kept up through every cut and swap, so a round only costs what it changes.
-        h1, h2 = self._pairs(self.tri)
         self.twin = np.full(3 * len(self.tri), -1, index)
-        self.twin[h1], self.twin[h2] = h2, h1
-        del h1, h2
+        corner = self.tri.ravel()
+        for h1, h2 in _edge_pairs(self.tri, len(self.xyz)):
+            # (the two run the edge's two ways: else the faces don't meet there as a surface does)
+            ok = (corner[h1] == corner[h2 - h2 % 3 + _ONWARD[h2 % 3]]) & (corner[h1 - h1 % 3 + _ONWARD[h1 % 3]] == corner[h2])
+            h1, h2 = h1[ok], h2[ok]
+            self.twin[h1], self.twin[h2] = h2, h1
+        del corner
         self.known = np.zeros(3 * len(self.tri), bool)
         self._flip(None)
         self._refine()
         self.twin = self.known = self.xy = self.nxy = self.off = self.vface = None  # (no longer needed: room for the rest)
-        tri = self.gid[self.tri]
-        flipped = np.array(self.flips, bool)[self.tface]
-        tri[flipped] = tri[flipped][:, ::-1]
+        tri, flips = self.tri, np.array(self.flips, bool)
         owners = np.asarray(self.tags, index)[self.tface]
+        for lo in range(0, len(tri), CHUNK):  # to the points' numbers, where the triangles lie
+            part = self.gid[tri[lo:lo + CHUNK]]
+            flipped = flips[self.tface[lo:lo + CHUNK]]
+            part[flipped] = part[flipped][:, ::-1]
+            tri[lo:lo + CHUNK] = part
         self.tri = self.tface = None
         positions = np.zeros((self.count, 3))
         positions[self.gid] = self.xyz
         self.xyz = self.gid = None
         tri = _weld(tri, positions, self.q.snap)
         whole = (tri[:, 0] != tri[:, 1]) & (tri[:, 1] != tri[:, 2]) & (tri[:, 2] != tri[:, 0])
-        tri, owners = tri[whole], owners[whole]
+        if not whole.all():
+            tri, owners = tri[whole], owners[whole]
         tri, kept = _drop_lines(tri, positions)
         self.owners = owners if kept is None else owners[kept]
         used = np.zeros(len(positions), bool)
         used[tri] = True
+        if used.all():
+            return positions, tri
         return positions[used], (np.cumsum(used) - 1).astype(tri.dtype)[tri]
-
-    def _pairs(self, sub):
-        """The edges two triangles share, as the two half-edges (triangle * 3 + side) of each."""
-        a, b = sub.ravel(), sub[:, [1, 2, 0]].ravel()
-        key = np.minimum(a, b).astype(np.int64) * len(self.xyz) + np.maximum(a, b)
-        order = np.argsort(key)
-        ks = key[order]
-        i = np.flatnonzero(ks[1:] == ks[:-1])
-        if len(i) > 1:
-            touch = i[1:] == i[:-1] + 1
-            lone = np.ones(len(i), bool)
-            lone[1:] &= ~touch
-            lone[:-1] &= ~touch
-            i = i[lone]
-        h1, h2 = order[i], order[i + 1]
-        ok = (a[h1] == b[h2]) & (b[h1] == a[h2])
-        return h1[ok], h2[ok]
 
     def _rewire(self, old, new) -> None:
         """Sides old of triangles being cut or swapped become sides new: each takes along the side
@@ -972,7 +1009,12 @@ class Mesher:
         (None: all); after that only the edges of what was swapped."""
         p, tri, tw = self.nxy, self.tri, self.twin
         listed = np.zeros(len(tw), bool)
-        h = np.arange(len(tw)) if hot is None else (hot[:, None] * 3 + np.arange(3)).ravel()
+        if hot is None:  # each edge by its lower side, gathered a lot at a time
+            h = np.concatenate([np.zeros(0, tw.dtype)] + [
+                lo + np.flatnonzero(tw[lo:lo + CHUNK] > np.arange(lo, min(len(tw), lo + CHUNK), dtype=tw.dtype)).astype(tw.dtype)
+                for lo in range(0, len(tw), CHUNK)])
+        else:
+            h = (hot.astype(tw.dtype)[:, None] * 3 + np.arange(3, dtype=tw.dtype)).ravel()
         for _ in range(400):
             h = h[tw[h] >= 0]
             g = tw[h]
@@ -1035,6 +1077,7 @@ class Mesher:
         wavy = np.array([s.wavy for s in self.surfaces], bool)
         active = np.array([not s.flat for s in self.surfaces], bool)
         first = True
+        lot = CHUNK // 2 if len(self.surfaces) <= FEW_FACES else CHUNK
         piled = np.zeros(len(self.surfaces), bool)
         for round_ in range(MAX_EDGE_POINTS):
             tri, tw, kn = self.tri, self.twin, self.known
@@ -1046,8 +1089,8 @@ class Mesher:
                 todo.append(lo + np.flatnonzero(lower & ~kn[lo:hi] & np.repeat(active[self.tface[lo // 3:hi // 3]], 3)))
             todo = np.concatenate(todo) if todo else np.zeros(0, np.int64)
             kept = [[np.zeros(0, np.int64)], [np.zeros((0, 2))], [np.zeros((0, 3))], [np.zeros(0)], [np.zeros(0, bool)]]
-            for lo in range(0, len(todo), CHUNK):
-                h = todo[lo:lo + CHUNK]
+            for lo in range(0, len(todo), lot):
+                h = todo[lo:lo + lot]
                 g = tw[h]
                 t1, k1, t2, k2 = h // 3, h % 3, g // 3, g % 3
                 va, vb = tri[t1, k1], tri[t1, (k1 + 1) % 3]
@@ -1137,8 +1180,8 @@ class Mesher:
             self.twin = tw = np.concatenate([tw, np.full(3 * more, -1, tw.dtype)])
             self.known = kn = np.concatenate([kn, np.zeros(3 * more, bool)])
             old = np.concatenate([t1 * 3 + (k1 + 1) % 3, t1 * 3 + (k1 + 2) % 3, t2 * 3 + (k2 + 1) % 3, t2 * 3 + (k2 + 2) % 3,
-                                  centre * 3 + 1, centre * 3 + 2])
-            new = np.concatenate([n1 * 3 + 1, t1 * 3 + 2, n2 * 3 + 1, t2 * 3 + 2, c1 * 3, c2 * 3])
+                                  centre * 3 + 1, centre * 3 + 2]).astype(tw.dtype)
+            new = np.concatenate([n1 * 3 + 1, t1 * 3 + 2, n2 * 3 + 1, t2 * 3 + 2, c1 * 3, c2 * 3]).astype(tw.dtype)
             self._rewire(old, new)
             self._mates(t1 * 3, n2 * 3)
             self._mates(t1 * 3 + 1, n1 * 3 + 2)

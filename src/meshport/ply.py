@@ -402,7 +402,8 @@ def merged(scene: Scene, what: str) -> dict:
                 slot = m.face_materials[face_of] if m.face_materials is not None else np.zeros(len(face_of), np.int64)
                 base = np.array([x.base_color for x in node.materials])[np.minimum(slot, len(node.materials) - 1)]
             else:
-                base = np.tile(plain, (len(face_of), 1))
+                # the default grey is for a mesh with no colour at all: its own colours stay as they are
+                base = np.tile(plain if m.colors is None else np.ones(4), (len(face_of), 1))
             colours.append(c * np.repeat(base, face_sizes, axis=0))
     out = {"points": np.concatenate(points), "sizes": np.concatenate(sizes) if sizes else np.zeros(0, np.int64),
            "corners": np.concatenate(corners) if corners else np.zeros(0, np.int64),

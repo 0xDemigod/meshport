@@ -1,13 +1,14 @@
 """STL reading (binary and text), against files written here from the format's description."""
 
 import struct
+from pathlib import Path
 
 import numpy as np
 import pytest
 from conftest import world_triangles
 
 import meshport
-from meshport import MeshportError, stl
+from meshport import Mesh, MeshportError, Morph, Node, Scene, stl
 from meshport.geometry import unique_rows
 
 RECORD = np.dtype([("n", "<f4", 3), ("v", "<f4", (3, 3)), ("a", "<u2")])
@@ -185,3 +186,32 @@ def test_stl_written_and_read_again_is_the_same_scene(scene):
     twice = meshport.read(meshport.write(once, "stl"), "stl")
     np.testing.assert_array_equal(file_corners(once), file_corners(twice))
     assert len(world_triangles(once)) == len(world_triangles(scene))
+
+
+@pytest.mark.parametrize("name", ["skin.blend", "bones.blend"])
+def test_a_rigged_file_is_written_bent_as_the_obj_writer_has_it(tmp_path, name):
+    def triangles(scene):
+        out = []
+        for node, world in scene.walk():
+            m = node.mesh
+            if m is not None and len(m.face_sizes):
+                out.append((m.positions @ world[:3, :3].T + world[:3, 3])[m.corners[m.triangles()]])
+        return np.concatenate(out)
+
+    scene = meshport.load(Path(__file__).parent / "data" / name)
+    meshport.save(scene, tmp_path / "a.stl")
+    meshport.save(scene, tmp_path / "a.obj")
+    bent = triangles(meshport.load(tmp_path / "a.stl"))
+    np.testing.assert_allclose(bent, triangles(meshport.load(tmp_path / "a.obj")), atol=1e-5)
+    assert meshport.write(scene, "stl") == (tmp_path / "a.stl").read_bytes()
+    if name == "skin.blend":  # control: the rig does move this mesh from where its points are stored
+        assert np.abs(bent - triangles(scene)).max() > 0.1
+
+
+def test_blend_shapes_are_applied():
+    p = box().reshape(-1, 3) / 1000
+    mesh = Mesh("box", p, np.full(12, 3), np.arange(36))
+    mesh.targets, mesh.target_weights = [Morph("Up", np.tile([0.0, 0.01, 0.0], (36, 1)))], np.array([0.5])
+    written = np.frombuffer(meshport.write(Scene([Node("box", mesh=mesh)]), "stl"), RECORD, offset=84)["v"]
+    np.testing.assert_allclose(written[..., 2], box()[..., 1] + 5, atol=1e-5)  # +5 mm along the scene's Y, the file's Z
+    np.testing.assert_allclose(written[..., 0], box()[..., 0], atol=1e-5)

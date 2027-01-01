@@ -237,6 +237,35 @@ def cylinder(w: IgesWriter, radius: float = 5.0, height: float = 20.0, flat: boo
     return faces
 
 
+def slanted_cylinder(w: IgesWriter, turn: float = 0.0, grown: float = 1.0, shift: float = 0.0, radius: float = 5.0, height: float = 20.0,
+                     slope: float = 0.6, lids: int = 1,
+                     stretch: float = 1.0, lift: float = 0.0, back: bool = False, **more) -> list:
+    """A cylinder cut off by the plane z = height + slope x, along an ellipse: volume pi r^2 h, whatever the
+    slope. The side has the ellipse as it is; the lid's own copy is turned in its plane about its middle by
+    turn (degrees), made larger by grown, longer by stretch with
+    its area kept, moved along y by shift and up by lift with its plane. lids: how many such lids there are, each
+    turned as much further. back: their curves run the other way."""
+    h = math.sqrt(0.5)
+    ring = [(1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1), (0, -1), (1, -1), (1, 0)]
+    knots, weights = [0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 4], [1, h, 1, h, 1, h, 1, h, 1]
+    net = np.array([(radius * x, radius * y, height + slope * radius * x) for x, y in ring])
+    start, tall = (radius, 0.0), height + slope * radius
+    side = w.revolution(w.line((0.0, 0.0, 0.0), (0.0, 0.0, 1.0)), w.line((radius, 0.0, 0.0), (radius, 0.0, 2.0 * height)))
+    loop = w.composite([w.arc((0.0, 0.0), start, start), w.line((radius, 0.0, 0.0), (radius, 0.0, tall)),
+                        w.bspline_curve(2, net[::-1], knots, weights), w.line((radius, 0.0, tall), (radius, 0.0, 0.0))])
+    faces = [w.trimmed(side, w.on_surface(side, loop, 0, None), **more),
+             w.face(w.plane((0.0, 0.0, 1.0), 0.0), [[w.arc((0.0, 0.0), start, start)]], **more)]
+    top, up, across = np.array([0.0, 0.0, height]), unit((1.0, 0.0, slope)), np.array([0.0, 1.0, 0.0])
+    middle = top + (0.0, 0.0, lift)
+    p, q = (net - top) @ up * grown * stretch, (net - top) @ across * grown / stretch
+    normal = unit((-slope, 0.0, 1.0))
+    for n in range(lids):
+        c, s = math.cos(math.radians(turn * (n + 1))), math.sin(math.radians(turn * (n + 1)))
+        own = middle + np.outer(c * p - s * q, up) + np.outer(s * p + c * q + shift, across)
+        faces.append(w.face(w.plane(tuple(normal), float(normal @ middle)), [[w.bspline_curve(2, own[::-1] if back else own, knots, weights)]], **more))
+    return faces
+
+
 BUMP =np.array([[4.0, 4.0, 4.0], [4.0, 10.0, 4.0], [4.0, 4.0, 4.0]])  # the heights of the free-form top's control points
 
 

@@ -41,6 +41,7 @@ from igesfile import (
     named,
     parabola_outline,
     prism,
+    slanted_cylinder,
     spline_ball,
     spline_ball_eighth,
     spline_ball_notched,
@@ -56,8 +57,9 @@ from igesfile import solid as solid_of
 from test_step import area, open_edges, triangles, volume
 
 import meshport
-from meshport import MeshportError, iges
+from meshport import MeshportError, iges, stepmesh
 from meshport.stepgeom import BSplineCurve, BSplineSurface, nearest_param
+from meshport.stepmesh import _edge_pairs
 
 TESTS = Path(__file__).parent
 
@@ -386,6 +388,36 @@ def test_a_sheet_stays_open_and_is_reported_open():
     assert open_edges(tri) == 4 and len(tri) == 10 and area(tri) == pytest.approx(2200.0 - 200.0)
     assert scene.roots[0].children[0].name == "surface 1"
     assert open_edges(meshes(iges.read(made(box)))[0]) == 0   # control: with its lid it is closed
+
+
+@pytest.mark.parametrize("turn", [0.0, 25.0, 90.0, -140.0])
+def test_a_hole_drawn_wrongly_for_one_face_takes_the_other_faces_edge(turn, monkeypatch):
+    """gmsh writes the ellipse a cylinder leaves in a plane turned within that plane, for the plane alone:
+    the part came out open there. The side's edge lies on both surfaces, so it stands for both."""
+    data = made(slanted_cylinder, turn=turn)
+    found = iges.report(data)["meshes"]
+    assert [(m["faces"], m["free_edges"], m["closed"]) for m in found] == [(3, 0, True)]
+    tri, = meshes(iges.read(data, detail="fine"))
+    assert solid(tri, math.pi * 25 * 20, 1e-3)
+    top = tri[np.abs(tri[:, :, 2] - 20 - 0.6 * tri[:, :, 0]).max(1) < 1e-3]  # (the lid lies in its plane, within the cylinder)
+    assert len(top) and np.linalg.norm(top[:, :, :2], axis=2).max() < 5.001
+    monkeypatch.setattr(iges._Reader, "_misdrawn", staticmethod(lambda *a: []))
+    assert (sum(m["free_edges"] for m in iges.report(data)["meshes"]) == 0) == (turn == 0.0)
+
+
+def test_which_way_the_wrongly_drawn_edge_runs(monkeypatch):
+    real, seen = iges._Reader._misdrawn, []
+    monkeypatch.setattr(iges._Reader, "_misdrawn", staticmethod(lambda *a: seen.append(real(*a)) or seen[-1]))
+    for back in (False, True):  # (the side runs along its ellipse backwards)
+        assert iges.report(made(slanted_cylinder, turn=25.0, back=back))["meshes"][0]["closed"]
+    assert [found[0][2] for found in seen] == [True, False]
+
+
+@pytest.mark.parametrize("how", [{"grown": 1.03}, {"grown": 0.97, "turn": 90.0}, {"stretch": 1.2}, {"shift": 0.7}, {"lift": 0.1},
+                                 {"turn": 25.0, "lids": 2}])
+def test_another_hole_near_by_is_left_as_it_is(how):
+    """A larger, a smaller or a longer ring round the same middle, one beside it, one in a plane just above, and two lids that could each be the one."""
+    assert not any(m["closed"] for m in iges.report(made(slanted_cylinder, **how))["meshes"])
 
 
 def test_two_solids_that_touch_are_not_merged():
@@ -1230,11 +1262,13 @@ def test_a_spline_surface_gives_the_same_points_a_few_thousand_at_a_time():
 
 def test_faces_are_turned_as_before_with_a_fraction_of_the_memory():
     """Turning a mesh's faces to agree and to face out of the solid gives the same triangles as it did
-    at 058ce50, while what it holds at once stays below 100 bytes a triangle (it was over 250:
-    on a file of 280,000 triangles the reader's peak was 140 MB, the STEP reader's on the same part 76)."""
+    at 058ce50, while what it holds at once stays below 48 bytes a triangle (it was over 250 at
+    058ce50, where on a file of 280,000 triangles the reader's peak was 140 MB, and 80 after that,
+    with a list of the order of every side and the sides sorted by it)."""
     import tracemalloc
     positions, tri, owners = globe(300, 400)
     assert open_edges(positions[tri]) == 0
+    iges._facing(positions, tri, owners)   # (once, unmeasured: what numpy loads at its first use isn't the mesh's)
     peaks = {}
     for name, how in (("now", iges._facing), ("before", facing_at_058ce50)):
         tracemalloc.start()
@@ -1244,11 +1278,52 @@ def test_faces_are_turned_as_before_with_a_fraction_of_the_memory():
         tracemalloc.stop()
         peaks[name + " tri"] = got
     assert peaks["now tri"].tobytes() == peaks["before tri"].tobytes()
-    assert volume(positions[peaks["now tri"]]) > 0 and peaks["now"] < 100
+    assert volume(positions[peaks["now tri"]]) > 0 and peaks["now"] < 48
     assert peaks["before"] > 250   # control: the way it was is over the mark, so the mark can be missed
     open_ = tri[np.any(tri == 0, axis=1) == 0]   # (and on an open mesh, the pole fan left out: faces agree, nothing more)
     assert iges._facing(positions, open_, owners[np.any(tri == 0, axis=1) == 0]).tobytes() == \
         facing_at_058ce50(positions, open_, owners[np.any(tri == 0, axis=1) == 0]).tobytes()
+
+
+@pytest.mark.parametrize("points", [300, 2**31])  # (the second: too many for an edge and a side in one number)
+def test_edge_pairs_are_the_edges_of_exactly_two_triangles(points):
+    """Over more sides than are worked on at once, with edges of one, two and more triangles."""
+    tri = np.random.default_rng(3).integers(0, 300, (20_000, 3)).astype(np.int32)
+    sides: dict = {}
+    for n, row in enumerate(tri.tolist()):
+        for k in range(3):
+            a, b = row[k], row[(k + 1) % 3]
+            sides.setdefault((min(a, b), max(a, b)), []).append(3 * n + k)
+    expected = [tuple(sides[edge]) for edge in sorted(sides) if len(sides[edge]) == 2]
+    got = [pair for h1, h2 in _edge_pairs(tri, points) for pair in zip(h1.tolist(), h2.tolist())]
+    assert got == expected and len(expected) > 1000
+    assert {len(s) for s in sides.values()} >= {1, 2, 3}   # (control: there are edges that must be left out)
+    assert not iges._closed(tri) and iges._closed(globe(20, 30)[1])
+
+
+@pytest.mark.parametrize("make, most", [(brep_torus, 97.0), (brep_ball, 107.0)])
+def test_the_mesher_finishes_a_dense_mesh_in_little_room(make, most, monkeypatch):
+    """What Mesher.finish holds at once beyond what it was given, per triangle made, at the finest
+    setting: 106 bytes (torus) and 115 (ball) before the sides were sorted where they lie and the
+    triangles turned to the points' numbers where they lie; 89 and 100 since."""
+    import tracemalloc
+    data, extra = in_a_solid(make), []
+    iges.read(data, detail="fine")   # (once, unmeasured)
+    real = stepmesh.Mesher.finish
+
+    def finish(self):
+        held = tracemalloc.get_traced_memory()[0]
+        tracemalloc.reset_peak()
+        out = real(self)
+        extra.append((tracemalloc.get_traced_memory()[1] - held) / len(out[1]))
+        assert len(out[1]) > 100_000
+        return out
+
+    monkeypatch.setattr(stepmesh.Mesher, "finish", finish)
+    tracemalloc.start()
+    iges.read(data, detail="fine")
+    tracemalloc.stop()
+    assert extra and max(extra) < most
 
 
 def flaps_at_058ce50(positions, tri, owners, last_first=False):
