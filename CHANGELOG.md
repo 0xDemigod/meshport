@@ -2,11 +2,11 @@
 
 Newest first. Each entry is dated by when it landed.
 
-## 2027-01-01
+## Unreleased
 
 ### Fixed
 
-- OBJ reads comments at the end of vertex, texture coordinate, normal and face lines without losing the geometry.
+- OBJ files with a comment at the end of a vertex, texture coordinate, normal or face line are read whole. Contributed by [@0xDemigod](https://github.com/0xDemigod) in [#29](https://github.com/crisptech/meshport/pull/29).
 
 ## 2026-12-26: meshport 0.6.0, STL, 3MF, PLY, OFF and COLLADA, and CAD parts in less memory
 
