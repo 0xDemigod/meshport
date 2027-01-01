@@ -26,6 +26,7 @@ from .scene import (
     Node,
     Scene,
     Skin,
+    TextureSampler,
 )
 
 FORMATS = {"fbx": "FBX", "glb": "glTF binary", "gltf": "glTF", "3ds": "Autodesk 3DS",
@@ -38,7 +39,7 @@ _USD = ("usd", "usda", "usdc", "usdz")
 _CAD = ("step", "stp", "brep", "brp", "igs", "iges")  # exact shapes, made into triangles as closely as the detail asked for
 
 __all__ = ["FORMATS", "Animation", "Channel", "Image", "Light", "Material", "Mesh", "MeshportError", "Morph", "Node", "Scene",
-           "Skin", "__version__", "load", "read", "save", "write"]
+           "Skin", "TextureSampler", "__version__", "load", "read", "save", "write"]
 
 
 def _module(fmt: str):
